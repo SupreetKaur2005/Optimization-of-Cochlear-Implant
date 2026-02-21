@@ -1,0 +1,12 @@
+# audio & data
+*.wav
+*.flac
+*.mp3
+*.pkl
+data/
+
+# notebooks
+.ipynb_checkpoints/
+
+# python
+__pycache__/

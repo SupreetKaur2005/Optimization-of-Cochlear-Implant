@@ -1,12 +1,33 @@
-# audio & data
+# ── Datasets ──────────────────────────────────────────────
+TIMIT/
+MUSAN/
+musan/
+processed-p1/
+
+# ── Audio files ───────────────────────────────────────────
 *.wav
+*.WAV
 *.flac
 *.mp3
+
+# ── Feature files ─────────────────────────────────────────
+*.npz
 *.pkl
+*.npy
+
+# ── Visualisations ────────────────────────────────────────
+*.png
+*.jpg
+*.jpeg
+
+# ── Legacy data folder ────────────────────────────────────
 data/
 
-# notebooks
+# ── Notebooks ─────────────────────────────────────────────
 .ipynb_checkpoints/
 
-# python
+# ── Python ────────────────────────────────────────────────
 __pycache__/
+*.pyc
+*.pyo
+*.pyd

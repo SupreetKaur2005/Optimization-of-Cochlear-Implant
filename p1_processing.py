@@ -12,6 +12,7 @@ Directory structure expected:
         └── ...
 
 Usage:
+    python pipeline1_normal_hearing.py --timit_root /path/to/TIMIT --output_dir /path/to/output
 """
 
 import os

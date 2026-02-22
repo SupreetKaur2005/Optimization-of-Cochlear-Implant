@@ -15,3 +15,7 @@ search for encoding changes (adaptive channel placement, envelope settings, comp
 and learned mappings) that recover intelligibility without violating practical constraints like
 stimulation energy, temporal smoothness, and electrode sparsity. The outcome will be interpretable,
 implementation-aware recommendations for future cochlear-implant processors.
+
+# How to run
+
+pip install -r requirements.txt

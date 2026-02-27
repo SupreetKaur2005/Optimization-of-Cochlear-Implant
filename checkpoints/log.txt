@@ -1,0 +1,132 @@
+PS D:\Optimization-of-Cochlear-Implant> py -3.12 train_ctc.py
+Device: cuda
+GPU   : NVIDIA GeForce RTX 3050 Laptop GPU
+Train: 4158 | Val: 462
+Vocab size: 29 chars + 1 blank = 30
+Trainable parameters: 12,325,630
+Applied Kaiming/Orthogonal weight initialisation
+Mixed precision (FP16) enabled
+Epoch   1/120  train_loss: 10.8062  val_loss: 8.0406  val_CER: 1.0000  lr: 2.08e-04
+  ✓ Saved best model (val_loss=8.0406  CER=1.0000)
+Epoch   2/120  train_loss: 3.7331  val_loss: 2.9957  val_CER: 1.0000  lr: 4.06e-04
+  ✓ Saved best model (val_loss=2.9957  CER=1.0000)
+Epoch   3/120  train_loss: 3.1809  val_loss: 3.3960  val_CER: 0.9796  lr: 6.04e-04
+Epoch   4/120  train_loss: 3.0482  val_loss: 2.7381  val_CER: 0.9105  lr: 8.02e-04
+  ✓ Saved best model (val_loss=2.7381  CER=0.9105)
+Epoch   5/120  train_loss: 2.5943  val_loss: 2.1745  val_CER: 0.6932  lr: 1.00e-03
+  ✓ Saved best model (val_loss=2.1745  CER=0.6932)
+Epoch   6/120  train_loss: 2.0901  val_loss: 1.6287  val_CER: 0.5154  lr: 1.00e-03
+  ✓ Saved best model (val_loss=1.6287  CER=0.5154)
+Epoch   7/120  train_loss: 1.7313  val_loss: 1.4051  val_CER: 0.4264  lr: 9.99e-04
+  ✓ Saved best model (val_loss=1.4051  CER=0.4264)
+Epoch   8/120  train_loss: 1.5556  val_loss: 1.2494  val_CER: 0.3936  lr: 9.98e-04
+  ✓ Saved best model (val_loss=1.2494  CER=0.3936)
+Epoch   9/120  train_loss: 1.4376  val_loss: 1.2037  val_CER: 0.3773  lr: 9.97e-04
+  ✓ Saved best model (val_loss=1.2037  CER=0.3773)
+Epoch  10/120  train_loss: 1.3594  val_loss: 1.1513  val_CER: 0.3504  lr: 9.95e-04
+  ✓ Saved best model (val_loss=1.1513  CER=0.3504)
+  📈 Loss graph saved → checkpoints/loss_curve.png
+Epoch  11/120  train_loss: 1.3062  val_loss: 1.0749  val_CER: 0.3454  lr: 9.93e-04
+  ✓ Saved best model (val_loss=1.0749  CER=0.3454)
+Epoch  12/120  train_loss: 1.2440  val_loss: 1.0732  val_CER: 0.3524  lr: 9.91e-04
+  ✓ Saved best model (val_loss=1.0732  CER=0.3524)
+Epoch  13/120  train_loss: 1.2069  val_loss: 0.9925  val_CER: 0.3197  lr: 9.88e-04
+  ✓ Saved best model (val_loss=0.9925  CER=0.3197)
+Epoch  14/120  train_loss: 1.1549  val_loss: 0.9899  val_CER: 0.3205  lr: 9.85e-04
+  ✓ Saved best model (val_loss=0.9899  CER=0.3205)
+Epoch  15/120  train_loss: 1.1237  val_loss: 0.9278  val_CER: 0.3057  lr: 9.81e-04
+  ✓ Saved best model (val_loss=0.9278  CER=0.3057)
+Epoch  16/120  train_loss: 1.0827  val_loss: 0.8996  val_CER: 0.2881  lr: 9.78e-04
+  ✓ Saved best model (val_loss=0.8996  CER=0.2881)
+Epoch  17/120  train_loss: 1.0393  val_loss: 0.8785  val_CER: 0.2947  lr: 9.73e-04
+  ✓ Saved best model (val_loss=0.8785  CER=0.2947)
+Epoch  18/120  train_loss: 1.0170  val_loss: 0.8785  val_CER: 0.3007  lr: 9.69e-04
+  ✓ Saved best model (val_loss=0.8785  CER=0.3007)
+Epoch  19/120  train_loss: 1.0027  val_loss: 0.8701  val_CER: 0.2784  lr: 9.64e-04
+  ✓ Saved best model (val_loss=0.8701  CER=0.2784)
+Epoch  20/120  train_loss: 0.9593  val_loss: 0.8330  val_CER: 0.2650  lr: 9.59e-04
+  ✓ Saved best model (val_loss=0.8330  CER=0.2650)
+  📈 Loss graph saved → checkpoints/loss_curve.png
+Epoch  21/120  train_loss: 0.9336  val_loss: 0.8149  val_CER: 0.2702  lr: 9.53e-04
+  ✓ Saved best model (val_loss=0.8149  CER=0.2702)
+Epoch  22/120  train_loss: 0.9015  val_loss: 0.8061  val_CER: 0.2695  lr: 9.47e-04
+  ✓ Saved best model (val_loss=0.8061  CER=0.2695)
+Epoch  23/120  train_loss: 0.8742  val_loss: 0.7952  val_CER: 0.2576  lr: 9.41e-04
+  ✓ Saved best model (val_loss=0.7952  CER=0.2576)
+Epoch  24/120  train_loss: 0.8444  val_loss: 0.7759  val_CER: 0.2428  lr: 9.34e-04
+  ✓ Saved best model (val_loss=0.7759  CER=0.2428)
+Epoch  25/120  train_loss: 0.8284  val_loss: 0.7753  val_CER: 0.2454  lr: 9.27e-04
+  ✓ Saved best model (val_loss=0.7753  CER=0.2454)
+Epoch  26/120  train_loss: 0.8213  val_loss: 0.7722  val_CER: 0.2709  lr: 9.20e-04
+  ✓ Saved best model (val_loss=0.7722  CER=0.2709)
+Epoch  27/120  train_loss: 0.8043  val_loss: 0.7583  val_CER: 0.2366  lr: 9.12e-04
+  ✓ Saved best model (val_loss=0.7583  CER=0.2366)
+Epoch  28/120  train_loss: 0.7676  val_loss: 0.7686  val_CER: 0.2450  lr: 9.05e-04
+Epoch  29/120  train_loss: 0.7508  val_loss: 0.7250  val_CER: 0.2276  lr: 8.96e-04                                             
+  ✓ Saved best model (val_loss=0.7250  CER=0.2276)
+Epoch  30/120  train_loss: 0.7291  val_loss: 0.7307  val_CER: 0.2267  lr: 8.88e-04
+  📈 Loss graph saved → checkpoints/loss_curve.png
+Epoch  31/120  train_loss: 0.7104  val_loss: 0.7263  val_CER: 0.2360  lr: 8.79e-04
+Epoch  32/120  train_loss: 0.7039  val_loss: 0.7207  val_CER: 0.2295  lr: 8.70e-04                                             
+  ✓ Saved best model (val_loss=0.7207  CER=0.2295)
+Epoch  33/120  train_loss: 0.6883  val_loss: 0.6991  val_CER: 0.2197  lr: 8.61e-04
+  ✓ Saved best model (val_loss=0.6991  CER=0.2197)
+Epoch  34/120  train_loss: 0.6731  val_loss: 0.6836  val_CER: 0.2110  lr: 8.51e-04
+  ✓ Saved best model (val_loss=0.6836  CER=0.2110)
+Epoch  35/120  train_loss: 0.6371  val_loss: 0.6844  val_CER: 0.2131  lr: 8.41e-04
+Epoch  36/120  train_loss: 0.6167  val_loss: 0.6713  val_CER: 0.2052  lr: 8.31e-04                                             
+  ✓ Saved best model (val_loss=0.6713  CER=0.2052)
+Epoch  37/120  train_loss: 0.6020  val_loss: 0.6732  val_CER: 0.2045  lr: 8.21e-04
+Epoch  38/120  train_loss: 0.6031  val_loss: 0.6644  val_CER: 0.2014  lr: 8.10e-04                                             
+  ✓ Saved best model (val_loss=0.6644  CER=0.2014)
+Epoch  39/120  train_loss: 0.5910  val_loss: 0.6767  val_CER: 0.2206  lr: 8.00e-04
+Epoch  40/120  train_loss: 0.5896  val_loss: 0.6850  val_CER: 0.2234  lr: 7.89e-04                                             
+  📈 Loss graph saved → checkpoints/loss_curve.png
+Epoch  41/120  train_loss: 0.5708  val_loss: 0.6706  val_CER: 0.2052  lr: 7.77e-04
+Epoch  42/120  train_loss: 0.5530  val_loss: 0.6676  val_CER: 0.2015  lr: 7.66e-04                                             
+Epoch  43/120  train_loss: 0.5429  val_loss: 0.6447  val_CER: 0.2107  lr: 7.54e-04                                             
+  ✓ Saved best model (val_loss=0.6447  CER=0.2107)
+Epoch  44/120  train_loss: 0.5279  val_loss: 0.6441  val_CER: 0.1879  lr: 7.42e-04
+  ✓ Saved best model (val_loss=0.6441  CER=0.1879)
+Epoch  45/120  train_loss: 0.5173  val_loss: 0.6477  val_CER: 0.1927  lr: 7.30e-04
+Epoch  46/120  train_loss: 0.5071  val_loss: 0.6555  val_CER: 0.1920  lr: 7.18e-04                                             
+Epoch  47/120  train_loss: 0.4907  val_loss: 0.6485  val_CER: 0.1933  lr: 7.06e-04                                             
+Epoch  48/120  train_loss: 0.4826  val_loss: 0.6646  val_CER: 0.1951  lr: 6.93e-04                                             
+Epoch  49/120  train_loss: 0.4741  val_loss: 0.6524  val_CER: 0.1903  lr: 6.81e-04                                             
+Epoch  50/120  train_loss: 0.4635  val_loss: 0.6400  val_CER: 0.1842  lr: 6.68e-04                                             
+  ✓ Saved best model (val_loss=0.6400  CER=0.1842)
+  📈 Loss graph saved → checkpoints/loss_curve.png
+Epoch  51/120  train_loss: 0.4597  val_loss: 0.6509  val_CER: 0.1898  lr: 6.55e-04
+Epoch  52/120  train_loss: 0.4467  val_loss: 0.6381  val_CER: 0.1816  lr: 6.42e-04                                             
+  ✓ Saved best model (val_loss=0.6381  CER=0.1816)
+Epoch  53/120  train_loss: 0.4421  val_loss: 0.6442  val_CER: 0.1782  lr: 6.29e-04
+Epoch  54/120  train_loss: 0.4279  val_loss: 0.6356  val_CER: 0.1734  lr: 6.15e-04                                             
+  ✓ Saved best model (val_loss=0.6356  CER=0.1734)
+Epoch  55/120  train_loss: 0.4137  val_loss: 0.6329  val_CER: 0.1796  lr: 6.02e-04
+  ✓ Saved best model (val_loss=0.6329  CER=0.1796)
+Epoch  56/120  train_loss: 0.4119  val_loss: 0.6467  val_CER: 0.1838  lr: 5.89e-04
+Epoch  57/120  train_loss: 0.3977  val_loss: 0.6627  val_CER: 0.1897  lr: 5.75e-04                                             
+Epoch  58/120  train_loss: 0.3916  val_loss: 0.6331  val_CER: 0.1789  lr: 5.62e-04                                             
+Epoch  59/120  train_loss: 0.3852  val_loss: 0.6373  val_CER: 0.1855  lr: 5.48e-04                                             
+Epoch  60/120  train_loss: 0.3802  val_loss: 0.6262  val_CER: 0.1660  lr: 5.35e-04                                             
+  ✓ Saved best model (val_loss=0.6262  CER=0.1660)
+  📈 Loss graph saved → checkpoints/loss_curve.png
+Epoch  61/120  train_loss: 0.3696  val_loss: 0.6333  val_CER: 0.1688  lr: 5.21e-04
+Epoch  62/120  train_loss: 0.3611  val_loss: 0.6462  val_CER: 0.1644  lr: 5.07e-04                                             
+Epoch  63/120  train_loss: 0.3489  val_loss: 0.6299  val_CER: 0.1716  lr: 4.94e-04                                             
+Epoch  64/120  train_loss: 0.3373  val_loss: 0.6449  val_CER: 0.1664  lr: 4.80e-04                                             
+Epoch  65/120  train_loss: 0.3277  val_loss: 0.6492  val_CER: 0.1752  lr: 4.66e-04                                             
+Epoch  66/120  train_loss: 0.3284  val_loss: 0.6400  val_CER: 0.1689  lr: 4.53e-04                                             
+Epoch  67/120  train_loss: 0.3349  val_loss: 0.6548  val_CER: 0.1655  lr: 4.39e-04                                             
+Epoch  68/120  train_loss: 0.3230  val_loss: 0.6353  val_CER: 0.1722  lr: 4.26e-04                                             
+Epoch  69/120  train_loss: 0.3160  val_loss: 0.6291  val_CER: 0.1619  lr: 4.12e-04                                             
+Epoch  70/120  train_loss: 0.3154  val_loss: 0.6350  val_CER: 0.1682  lr: 3.99e-04                                             
+  📈 Loss graph saved → checkpoints/loss_curve.png
+Epoch  71/120  train_loss: 0.3148  val_loss: 0.6459  val_CER: 0.1616  lr: 3.86e-04
+Epoch  72/120  train_loss: 0.3059  val_loss: 0.6392  val_CER: 0.1581  lr: 3.72e-04                                             
+Early stopping at epoch 72
+  📈 Loss graph saved → checkpoints/loss_curve.png
+
+Training complete.
+  Best standard model : checkpoints/asr_ctc_best.pt
+PS D:\Optimization-of-Cochlear-Implant> 

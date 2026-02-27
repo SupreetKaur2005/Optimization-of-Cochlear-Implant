@@ -1,0 +1,119 @@
+PS D:\Optimization-of-Cochlear-Implant> py -3.12 test_p1.py
+============================================================
+  Pipeline 1 — Test Evaluation
+============================================================
+  Device     : cuda
+  NPZ dir    : processed-p1/timit/test
+  Checkpoint : checkpoints/asr_ctc_best.pt
+
+  Found 1680 test utterances
+  [INFO] Rebuilding model: script vocab=28 → checkpoint vocab=29
+  Loaded weights from: checkpoints/asr_ctc_best.pt  (vocab_size=29)
+
+Evaluating: 100%|████████████████████████████████████████████████████████████████████████| 105/105 [00:13<00:00,  7.65batch/s]
+
+============================================================
+  EVALUATION RESULTS — Pipeline 1 (Normal Hearing)
+============================================================
+  Utterances evaluated : 1680
+  CER  (↓ better)      : 24.81%
+  WER  (↓ better)      : 61.72%
+  Sentence Accuracy    : 17.98%
+  Exact matches        : 302/1680
+============================================================
+
+  Sample Predictions (first 5):
+  [DR1_FAKS0_SA1]
+    REF : she had your dark suit in greasy wash water all year
+    HYP : she had your dark suit in greasy wash water all year
+    CER : 0.0%  WER : 0.0%
+
+  [DR1_FAKS0_SA2]
+    REF : don t ask me to carry an oily rag like that
+    HYP : don t ask me to carry an oily rag like that
+    CER : 0.0%  WER : 0.0%
+
+  [DR1_FAKS0_SI1573]
+    REF : his captain was thin and haggard and his beautiful boots were worn and shabby
+    HYP : his cacten was stimon hagared an this buautiful bots were wornd in shabbe
+    CER : 24.7%  WER : 78.6%
+
+  [DR1_FAKS0_SI2203]
+    REF : the reasons for this dive seemed foolish now
+    HYP : the reasons for the stibe seem foolish snowy
+    CER : 20.4%  WER : 50.0%
+
+  [DR1_FAKS0_SI943]
+    REF : production may fall far below expectations
+    HYP : putduction may fol fare bewow expectations
+    CER : 14.3%  WER : 66.7%
+
+  Per-sample results → results_p1.csv
+  Metrics plot       → test_p1_metrics.png
+
+Evaluation complete.
+PS D:\Optimization-of-Cochlear-Implant> py -3.12 test_p1.py
+============================================================
+  Pipeline 1 — Test Evaluation
+============================================================
+  Device     : cuda
+  NPZ dir    : processed-p1/timit/test
+  Checkpoint : checkpoints/asr_ctc_best.pt
+
+  Found 1680 test utterances
+  [INFO] Rebuilding model: script vocab=28 → checkpoint vocab=29
+  Loaded weights from: checkpoints/asr_ctc_best.pt  (vocab_size=29)
+
+Evaluating: 100%|████████████████████████████████████████████████████████████████████████| 105/105 [00:13<00:00,  7.52batch/s] 
+
+============================================================
+  EVALUATION RESULTS — Pipeline 1 (Normal Hearing)
+============================================================
+  Utterances evaluated : 1680
+  CER  (↓ better)      : 24.81%
+  WER  (↓ better)      : 61.72%
+  Sentence Accuracy    : 17.98%
+  Exact matches        : 302/1680
+============================================================
+
+  Sample Predictions (first 5):
+  [DR1_FAKS0_SA1]
+    REF : she had your dark suit in greasy wash water all year
+    HYP : she had your dark suit in greasy wash water all year
+    CER : 0.0%  WER : 0.0%
+
+  [DR1_FAKS0_SA2]
+    REF : don t ask me to carry an oily rag like that
+    HYP : don t ask me to carry an oily rag like that
+    CER : 0.0%  WER : 0.0%
+
+  [DR1_FAKS0_SI1573]
+    REF : his captain was thin and haggard and his beautiful boots were worn and shabby
+    HYP : his cacten was stimon hagared an this buautiful bots were wornd in shabbe
+    CER : 24.7%  WER : 78.6%
+
+  [DR1_FAKS0_SI2203]
+    REF : the reasons for this dive seemed foolish now
+    HYP : the reasons for the stibe seem foolish snowy
+    CER : 20.4%  WER : 50.0%
+
+  [DR1_FAKS0_SI943]
+    REF : production may fall far below expectations
+    HYP : putduction may fol fare bewow expectations
+    CER : 14.3%  WER : 66.7%
+
+  Per-sample results → results_p1.csv
+D:\Optimization-of-Cochlear-Implant\test_p1.py:640: UserWarning: FigureCanvasAgg is non-interactive, and thus cannot be shown
+  plt.show()
+D:\Optimization-of-Cochlear-Implant\test_p1.py:640: UserWarning: FigureCanvasAgg is non-interactive, and thus cannot be shown
+  plt.show()
+  Plot saved         → test_p1_metrics_01_cer_hist.png
+  Plot saved         → test_p1_metrics_02_wer_hist.png
+  Plot saved         → test_p1_metrics_03_summary_bar.png
+  Plot saved         → test_p1_metrics_04_utterance_type.png
+  Plot saved         → test_p1_metrics_05_dialect.png
+  Plot saved         → test_p1_metrics_06_cer_vs_wer.png
+  Plot saved         → test_p1_metrics_07_cumulative_cer.png
+  Plot saved         → test_p1_metrics_08_tier_pie.png
+
+Evaluation complete.

@@ -3,6 +3,7 @@ TIMIT/
 MUSAN/
 musan/
 processed-p1/
+processed-p2/
 
 # ── Audio files ───────────────────────────────────────────
 *.wav

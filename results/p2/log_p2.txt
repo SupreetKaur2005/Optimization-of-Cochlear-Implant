@@ -1,0 +1,69 @@
+PS D:\Optimization-of-Cochlear-Implant> py -3.12 test_p2.py
+============================================================
+  Pipeline 2 — CI Baseline Evaluation
+============================================================
+  Device     : cuda
+  NPZ dir    : processed-p2/timit/test
+  Checkpoint : checkpoints/asr_ctc_best.pt  [FROZEN — no retraining]
+  CI channels: 16 → upsampled to 80 for model input
+
+  Found 1680 test utterances
+  [INFO] Rebuilding model: vocab=28 → checkpoint=29
+  Loaded FROZEN weights: checkpoints/asr_ctc_best.pt  (vocab=29)
+
+Evaluating P2: 100%|█████████████████████████████████████████████████████████████████████| 105/105 [00:54<00:00,  1.91batch/s] 
+
+============================================================
+  EVALUATION RESULTS — Pipeline 2 (CI Baseline)
+============================================================
+  Utterances evaluated : 1680
+  CER  (↓ better)      : 96.35%
+  WER  (↓ better)      : 99.80%
+  Sentence Accuracy    : 0.00%
+  Exact matches        : 0/1680
+
+  [INFO] P1 results not found at results_p1.csv — skipping delta.
+============================================================
+
+  Sample Predictions (first 5):
+  [DR1_FAKS0_SA1]
+    REF : she had your dark suit in greasy wash water all year
+    HYP :
+    CER : 100.0%  WER : 100.0%
+
+  [DR1_FAKS0_SA2]
+    REF : don t ask me to carry an oily rag like that
+    HYP : a sy
+    CER : 93.0%  WER : 100.0%
+
+  [DR1_FAKS0_SI1573]
+    REF : his captain was thin and haggard and his beautiful boots were worn and shabby
+    HYP : s
+    CER : 98.7%  WER : 100.0%
+
+  [DR1_FAKS0_SI2203]
+    REF : the reasons for this dive seemed foolish now
+    HYP : s
+    CER : 97.7%  WER : 100.0%
+
+  [DR1_FAKS0_SI943]
+    REF : production may fall far below expectations
+    HYP : o t
+    CER : 92.9%  WER : 100.0%
+
+  Per-sample results → results_p2.csv
+D:\Optimization-of-Cochlear-Implant\test_p2.py:283: UserWarning: FigureCanvasAgg is non-interactive, and thus cannot be shown
+  plt.show()
+D:\Optimization-of-Cochlear-Implant\test_p2.py:283: UserWarning: FigureCanvasAgg is non-interactive, and thus cannot be shown
+  plt.show()
+  Plot saved         → test_p2_metrics_01_cer_hist.png
+  Plot saved         → test_p2_metrics_02_wer_hist.png
+  Plot saved         → test_p2_metrics_03_summary_bar.png
+  Plot saved         → test_p2_metrics_04_utterance_type.png
+  Plot saved         → test_p2_metrics_05_dialect.png
+  Plot saved         → test_p2_metrics_06_cer_vs_wer.png
+  Plot saved         → test_p2_metrics_07_cumulative_cer.png
+  Plot saved         → test_p2_metrics_08_tier_pie.png
+
+Evaluation complete.
+PS D:\Optimization-of-Cochlear-Implant> 

@@ -18,38 +18,38 @@ implementation-aware recommendations for future cochlear-implant processors.
 
 # How to run
 
-pip install -r requirements.txt
+- pip install -r requirements.txt
 
-# check that you have TIMT dataset available, and set all the data paths as per your environment
+check that you have TIMT dataset available, and set all the data paths as per your environment
 
-# prepare data for training & pipeline 1
-cd src
-python p1_processing.py
+prepare data for training & pipeline 1
+- cd src
+- python p1_processing.py
 
-# verify using
-cd tests 
-test_img.py
+verify using
+- cd tests 
+- test_img.py
 
-# train
-cd src 
-python train_ctc.py
+train
+- cd src 
+- python train_ctc.py
 
-# data analysis (check which featues contribute to weights)
-cd src
-python data_analysis.py
+data analysis (check which featues contribute to weights)
+- cd src
+- python data_analysis.py
 
-# test (complete pipeline 1)
-cd tests
-python test_p1.py
+test (complete pipeline 1)
+- cd tests
+- python test_p1.py
 
-# prepare data for pipeline 2
-cd src
-python p2_processing.py
+prepare data for pipeline 2
+- cd src
+- python p2_processing.py
 
-# test (complete pipeline 2)
-cd tests
-python test_p2.py
+test (complete pipeline 2)
+- cd tests
+- python test_p2.py
 
-# compare results of P1 & P2
-cd tests
-python compare_1vs2.py
+compare results of P1 & P2
+- cd tests
+- python compare_1vs2.py

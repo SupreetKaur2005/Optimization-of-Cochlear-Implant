@@ -28,7 +28,7 @@ prepare data for training & pipeline 1
 
 verify using
 - cd tests 
-- test_img.py
+- python test_img.py
 
 train
 - cd src 

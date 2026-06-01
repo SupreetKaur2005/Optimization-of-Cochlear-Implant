@@ -1,0 +1,5 @@
+ASR-Driven Bayesian Optimised CI Parameters:
+gamma: 0.7224
+n_channels: 16.0000
+fmin: 82.7925
+env_lp_cutoff: 723.0550

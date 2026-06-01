@@ -203,14 +203,24 @@ class TIMITCIDataset(Dataset):
 
         if self.in_channels == 2:
             log_mel = data["log_mel"].astype(np.float32) if "log_mel" in data else electrodogram
-            feat_elec = upsample_electrodogram(electrodogram, self.target_channels) # (T, 80)
-            feat_mel  = upsample_electrodogram(log_mel, self.target_channels)       # (T, 80)
+            if electrodogram.shape[0] == self.target_channels:
+                feat_elec = electrodogram.T
+            else:
+                feat_elec = upsample_electrodogram(electrodogram, self.target_channels) # (T, 80)
+            
+            if log_mel.shape[0] == self.target_channels:
+                feat_mel = log_mel.T
+            else:
+                feat_mel  = upsample_electrodogram(log_mel, self.target_channels)       # (T, 80)
             t_len     = min(feat_elec.shape[0], feat_mel.shape[0])
             feat_elec = feat_elec[:t_len, :]
             feat_mel  = feat_mel[:t_len, :]
             features  = np.stack([feat_mel, feat_elec], axis=1) # (T, 2, 80)
         else:
-            features = upsample_electrodogram(electrodogram, self.target_channels) # (T, 80)
+            if electrodogram.shape[0] == self.target_channels:
+                features = electrodogram.T
+            else:
+                features = upsample_electrodogram(electrodogram, self.target_channels) # (T, 80)
 
         tokens   = raw.strip().split()
         sentence = normalize_text(" ".join(tokens[2:]) if len(tokens) > 2 else raw)

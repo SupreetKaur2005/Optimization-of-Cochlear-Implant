@@ -289,6 +289,44 @@ def generate_electrodogram(y: np.ndarray, cfg: dict,
     return electrodogram
 
 
+def resynthesize_noise_vocoder(y: np.ndarray, cfg: dict, sos_list: list) -> np.ndarray:
+    """
+    Resynthesizes a waveform from channel envelopes using a noise-carrier vocoder.
+    """
+    sr = cfg["sr"]
+    alpha = cfg["pre_emph_alpha"]
+    gamma = cfg["gamma"]
+
+    # 1. Pre-emphasis
+    y_pe = apply_pre_emphasis(y, alpha=alpha)
+
+    # 2. Deterministic white noise carrier generation (for reproducibility)
+    rng = np.random.default_rng(42)
+    noise = rng.normal(0.0, 1.0, size=len(y_pe))
+
+    resynthesized = np.zeros_like(y_pe)
+
+    for k, sos in enumerate(sos_list):
+        # Bandpass filter original speech
+        ch_signal = sosfiltfilt(sos, y_pe)
+        # Extract envelope
+        env = extract_envelope(ch_signal, sr, lp_cutoff=cfg["env_lp_cutoff"], lp_order=cfg["env_lp_order"])
+        # Compress dynamic range
+        compressed = compress_dynamic_range(env, gamma=gamma)
+        # Filter noise carrier to matching band
+        noise_ch = sosfiltfilt(sos, noise)
+        # Modulate and accumulate
+        resynthesized += noise_ch * compressed
+
+    # Normalize RMS to match original audio level
+    rms_orig = np.sqrt(np.mean(y ** 2))
+    rms_resyn = np.sqrt(np.mean(resynthesized ** 2))
+    if rms_resyn > 1e-10:
+        resynthesized = resynthesized * (rms_orig / rms_resyn)
+
+    return resynthesized
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # MAIN EXTRACTION  (with pre-built filterbank for efficiency)
 # ──────────────────────────────────────────────────────────────────────────────
@@ -504,6 +542,15 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
         "fmin":       cfg["fmin"],
         "fmax":       cfg["fmax"],
     }
+    spec_cfg_p1 = {
+        "sr":         cfg["sr"],
+        "n_fft":      512,
+        "win_length": cfg["win_length"],
+        "hop_length": cfg["hop_length"],
+        "n_mels":     80,
+        "fmin":       0,
+        "fmax":       8000,
+    }
 
     for wav_path in tqdm(wav_files,
                          desc=f"Processing {os.path.basename(split_root)}",
@@ -516,7 +563,13 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
 
         try:
             y, _ = librosa.load(wav_path, sr=cfg["sr"], mono=True)
-            electrodogram = generate_electrodogram(y, cfg, sos_list=sos_list, band_edges=band_edges)
+            # 1. CI encode: generate 16-channel electrodogram
+            raw_elec = generate_electrodogram(y, cfg, sos_list=sos_list, band_edges=band_edges)
+            # 2. Resynthesize to waveform using noise vocoder
+            y_voc = resynthesize_noise_vocoder(y, cfg, sos_list)
+            # 3. Extract 80-channel log-Mel from vocoded waveform
+            electrodogram = extract_log_mel_from_y(y_voc, spec_cfg_p1)
+            # Original 16-channel log_mel
             log_mel = extract_log_mel_from_y(y, spec_cfg)
         except Exception as e:
             print(f"\n  [ERROR] {wav_path}: {e}")
@@ -532,7 +585,8 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
 
         np.savez_compressed(
             os.path.join(output_dir, uid + ".npz"),
-            electrodogram=electrodogram,              # (C, T)
+            electrodogram=electrodogram,              # (80, T) - 80-mel of vocoded speech
+            raw_electrodogram=raw_elec,               # (C, T) - raw CI electrodogram
             log_mel=log_mel,                          # (C, T)
             transcript=np.array(transcript),          # 0-d object array
             band_edges_hz=band_edges,                 # (C, 2) — diagnostic
@@ -558,14 +612,17 @@ def verify_output(output_dir: str, n_samples: int = 3):
         transcript    = str(data["transcript"])
         band_edges    = data["band_edges_hz"]
         print(f"  {fname}")
-        print(f"    electrodogram shape : {electrodogram.shape}  "
-              f"(expected: {CONFIG['n_channels']} x T)")
-        print(f"    log_mel shape       : {log_mel.shape}  "
+        print(f"    electrodogram (vocoded mel) shape : {electrodogram.shape}  "
+              f"(expected: 80 x T)")
+        if "raw_electrodogram" in data:
+            print(f"    raw electrodogram shape           : {data['raw_electrodogram'].shape}  "
+                  f"(expected: {CONFIG['n_channels']} x T)")
+        print(f"    log_mel shape                     : {log_mel.shape}  "
               f"(expected: {CONFIG['n_channels']} x T)")
         print(f"    freq range (ch1/ch16): "
               f"{band_edges[0, 0]:.1f}–{band_edges[0, 1]:.1f} Hz  /  "
               f"{band_edges[-1, 0]:.1f}–{band_edges[-1, 1]:.1f} Hz")
-        print(f"    transcript          : {transcript[:60]}...")
+        print(f"    transcript                        : {transcript[:60]}...")
 
 
 # ──────────────────────────────────────────────────────────────────────────────

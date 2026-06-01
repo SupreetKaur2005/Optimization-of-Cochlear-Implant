@@ -33,6 +33,7 @@ from p2_processing import (
     compress_dynamic_range,
     downsample_to_frames,
     find_transcript,
+    resynthesize_noise_vocoder,
 )
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -40,19 +41,18 @@ from p2_processing import (
 # ══════════════════════════════════════════════════════════════════════════
 BEST_CONFIG = dict(CONFIG)          # inherit all defaults first
 BEST_CONFIG.update({
-    "gamma":      0.4007,           # compression exponent  (was 0.40)
-    "n_channels": 14,               # number of CI channels (was 16)
-    "fmin":       148.29,           # lowest frequency Hz   (was 100)
+    "gamma":          0.7224,           # ASR-optimized compression exponent (was 0.40)
+    "n_channels":     16,               # ASR-optimized number of CI channels (was 16)
+    "fmin":           82.79,            # ASR-optimized lowest frequency Hz (was 100)
+    "env_lp_cutoff":  723.05,           # ASR-optimized envelope low-pass cutoff (was 400)
 })
 
 # ── Paths ─────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).resolve().parent.parent   # project root
 
-WAV_DIR  = BASE_DIR / "TIMIT" / "TRAIN"
-OUT_DIR  = BASE_DIR / "processed-p3" / "timit" / "train"
-
-OUT_DIR.mkdir(parents=True, exist_ok=True)
-
+TIMIT_ROOT = BASE_DIR / "TIMIT"
+OUTPUT_DIR = BASE_DIR / "processed-p3" / "timit"
+SPLITS     = ["TRAIN", "TEST"]                       # Process TRAIN and TEST splits
 
 # ══════════════════════════════════════════════════════════════════════════
 #  CORE: generate one electrodogram with the optimised config
@@ -120,19 +120,9 @@ def main():
     print(f"  n_channels : {cfg['n_channels']}       (default 16)")
     print(f"  fmin       : {cfg['fmin']:.2f} Hz  (default 100 Hz)")
     print(f"  fmax       : {cfg['fmax']} Hz")
-    print(f"  Input WAVs : {WAV_DIR}")
-    print(f"  Output dir : {OUT_DIR}")
+    print(f"  TIMIT root : {TIMIT_ROOT}")
+    print(f"  Output dir : {OUTPUT_DIR}")
     print("=" * 60)
-
-    # ── Collect all WAV files (unique and sorted) ──────────────────────
-    wav_files = sorted(list(set(WAV_DIR.rglob("*.WAV")) | set(WAV_DIR.rglob("*.wav"))))
-
-    if len(wav_files) == 0:
-        print(f"\n[ERROR] No WAV files found in {WAV_DIR}")
-        print("        Check that TIMIT/TRAIN exists and contains .WAV files.")
-        sys.exit(1)
-
-    print(f"\n  Found {len(wav_files)} WAV files to process ...\n")
 
     # ── Build filterbank ONCE — reuse for every file ───────────────────
     sos_list, band_edges = build_mel_filterbank(
@@ -143,8 +133,6 @@ def main():
         order       = cfg["filter_order"],
     )
 
-    # ── Process ───────────────────────────────────────────────────────
-    errors = []
     from p1_processing import extract_log_mel_from_y
     spec_cfg = {
         "sr":         cfg["sr"],
@@ -155,58 +143,86 @@ def main():
         "fmin":       cfg["fmin"],
         "fmax":       cfg["fmax"],
     }
+    spec_cfg_p1 = {
+        "sr":         cfg["sr"],
+        "n_fft":      512,
+        "win_length": cfg["win_length"],
+        "hop_length": cfg["hop_length"],
+        "n_mels":     80,
+        "fmin":       0,
+        "fmax":       8000,
+    }
 
-    for wav_path in tqdm(wav_files, desc="Processing", unit="file"):
-        try:
-            y, sr = sf.read(str(wav_path))
+    for split in SPLITS:
+        split_wav_dir = TIMIT_ROOT / split
+        split_out_dir = OUTPUT_DIR / split.lower()
+        split_out_dir.mkdir(parents=True, exist_ok=True)
 
-            # Mono conversion
-            if y.ndim > 1:
-                y = y.mean(axis=1)
+        print(f"\nProcessing split: {split}")
+        wav_files = sorted(list(set(split_wav_dir.rglob("*.WAV")) | set(split_wav_dir.rglob("*.wav"))))
+        if len(wav_files) == 0:
+            print(f"  [WARNING] No WAV files found in {split_wav_dir}")
+            continue
 
-            # Resample if needed
-            if sr != cfg["sr"]:
-                import librosa
-                y = librosa.resample(y, orig_sr=sr, target_sr=cfg["sr"])
+        print(f"  Found {len(wav_files)} WAV files to process ...")
 
-            # Generate optimised electrodogram
-            elec = generate_electrodogram_p3(y, cfg, sos_list)   # (C, T)
-            log_mel = extract_log_mel_from_y(y, spec_cfg)
+        errors = []
+        for wav_path in tqdm(wav_files, desc=f"Processing {split}", unit="file"):
+            try:
+                y, sr = sf.read(str(wav_path))
 
-            # Find transcript
-            transcript = find_transcript(str(wav_path))
-            if transcript is None:
-                transcript = ""
+                # Mono conversion
+                if y.ndim > 1:
+                    y = y.mean(axis=1)
 
-            # Build output filename  e.g. DR1_FCJF0_SA1.npy
-            # Mirror the directory structure of p2
-            rel   = wav_path.relative_to(WAV_DIR)
-            parts = list(rel.parts)           # ['DR1', 'FCJF0', 'SA1.WAV']
-            stem  = "_".join(parts[:-1] + [Path(parts[-1]).stem])
-            out_path_npy = OUT_DIR / f"{stem}.npy"
-            out_path_npz = OUT_DIR / f"{stem}.npz"
+                # Resample if needed
+                if sr != cfg["sr"]:
+                    import librosa
+                    y = librosa.resample(y, orig_sr=sr, target_sr=cfg["sr"])
 
-            # Save legacy .npy and new .npz containing both representations
-            np.save(str(out_path_npy), elec)
-            np.savez_compressed(
-                str(out_path_npz),
-                electrodogram=elec,
-                log_mel=log_mel,
-                transcript=np.array(transcript),
-                band_edges_hz=band_edges
-            )
+                # 1. CI encode: generate optimised electrodogram
+                raw_elec = generate_electrodogram_p3(y, cfg, sos_list)   # (C, T)
+                # 2. Resynthesize to waveform using noise vocoder
+                y_voc = resynthesize_noise_vocoder(y, cfg, sos_list)
+                # 3. Extract 80-channel log-Mel from vocoded waveform
+                electrodogram = extract_log_mel_from_y(y_voc, spec_cfg_p1)
+                # Original 14-channel log_mel
+                log_mel = extract_log_mel_from_y(y, spec_cfg)
 
-        except Exception as exc:
-            errors.append((wav_path, str(exc)))
+                # Find transcript
+                transcript = find_transcript(str(wav_path))
+                if transcript is None:
+                    transcript = ""
 
-    # ── Summary ───────────────────────────────────────────────────────
-    n_ok  = len(wav_files) - len(errors)
-    print(f"\n  [OK] Saved {n_ok} electrodograms to {OUT_DIR}")
+                # Build output filename  e.g. DR1_FCJF0_SA1.npy
+                rel   = wav_path.relative_to(split_wav_dir)
+                parts = list(rel.parts)           # ['DR1', 'FCJF0', 'SA1.WAV']
+                stem  = "_".join(parts[:-1] + [Path(parts[-1]).stem])
+                out_path_npy = split_out_dir / f"{stem}.npy"
+                out_path_npz = split_out_dir / f"{stem}.npz"
 
-    if errors:
-        print(f"\n  [FAIL] {len(errors)} files failed:")
-        for p, e in errors[:5]:
-            print(f"      {p.name}: {e}")
+                # Save legacy .npy and new .npz containing both representations
+                np.save(str(out_path_npy), raw_elec)
+                np.savez_compressed(
+                    str(out_path_npz),
+                    electrodogram=electrodogram,          # (80, T) - 80-mel of vocoded speech
+                    raw_electrodogram=raw_elec,           # (C, T) - raw 14-ch electrodogram
+                    log_mel=log_mel,                      # (C, T)
+                    transcript=np.array(transcript),
+                    band_edges_hz=band_edges
+                )
+
+            except Exception as exc:
+                errors.append((wav_path, str(exc)))
+
+        # Summary
+        n_ok  = len(wav_files) - len(errors)
+        print(f"\n  [OK] Saved {n_ok} electrodograms to {split_out_dir}")
+
+        if errors:
+            print(f"\n  [FAIL] {len(errors)} files failed:")
+            for p, e in errors[:5]:
+                print(f"      {p.name}: {e}")
 
     print("\n[DONE]  Next step: run compare_pipelines.py to generate report plots.")
 

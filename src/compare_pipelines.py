@@ -48,9 +48,10 @@ DEFAULT_CONFIG = dict(CONFIG)
 
 BEST_CONFIG = dict(CONFIG)
 BEST_CONFIG.update({
-    "gamma":      0.4007,
-    "n_channels": 14,
-    "fmin":       148.29,
+    "gamma":          0.7224,
+    "n_channels":     16,
+    "fmin":           82.79,
+    "env_lp_cutoff":  723.05,
 })
 
 BASELINE_SCORE = 0.04822
@@ -89,7 +90,7 @@ def load_matched(max_files: int = 120):
     # Direct matching - both P1 and WAV use the same naming convention
     stems   = sorted(set(p1_files) & set(wav_files))[:max_files]
     matched = [(p1_files[s], wav_files[s]) for s in stems]
-    print(f"  Matched {len(matched)} file pairs (P1 ↔ WAV)")
+    print(f"  Matched {len(matched)} file pairs (P1 <-> WAV)")
     return matched
 
 
@@ -252,7 +253,7 @@ def fig1_electrodogram(matched):
     out = OUT_DIR / "fig1_electrodogram_comparison.png"
     fig.savefig(str(out), dpi=150, bbox_inches="tight")
     plt.close(fig)
-    print(f"     Saved → {out}")
+    print(f"     Saved -> {out}")
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -307,7 +308,7 @@ def fig2_envelopes(matched):
     out = OUT_DIR / "fig2_channel_envelopes.png"
     fig.savefig(str(out), dpi=150, bbox_inches="tight")
     plt.close(fig)
-    print(f"     Saved → {out}")
+    print(f"     Saved -> {out}")
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -366,7 +367,7 @@ def fig3_score_distribution(p2_scores, p3_scores):
     out = OUT_DIR / "fig3_score_distribution.png"
     fig.savefig(str(out), dpi=150, bbox_inches="tight")
     plt.close(fig)
-    print(f"     Saved → {out}")
+    print(f"     Saved -> {out}")
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -438,7 +439,7 @@ def fig4_per_channel(matched):
     out = OUT_DIR / "fig4_per_channel_correlation.png"
     fig.savefig(str(out), dpi=150, bbox_inches="tight")
     plt.close(fig)
-    print(f"     Saved → {out}")
+    print(f"     Saved -> {out}")
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -501,7 +502,7 @@ def fig5_summary_table(p2_scores, p3_scores):
     out = OUT_DIR / "fig5_summary_table.png"
     fig.savefig(str(out), dpi=150, bbox_inches="tight")
     plt.close(fig)
-    print(f"     Saved → {out}")
+    print(f"     Saved -> {out}")
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -547,7 +548,7 @@ def fig6_optimization_progress(p2_scores, p3_scores):
     out = OUT_DIR / "fig6_optimization_journey.png"
     fig.savefig(str(out), dpi=150, bbox_inches="tight")
     plt.close(fig)
-    print(f"     Saved → {out}")
+    print(f"     Saved -> {out}")
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -572,10 +573,10 @@ def main():
     print("\nComputing P2 and P3 scores across all files ...")
     p2_scores, p3_scores = collect_scores(matched)
 
-    print(f"\n  P2 Default  — mean r = {p2_scores.mean():.4f}  "
-          f"± {p2_scores.std():.4f}")
-    print(f"  P3 Optimised — mean r = {p3_scores.mean():.4f}  "
-          f"± {p3_scores.std():.4f}")
+    print(f"\n  P2 Default  - mean r = {p2_scores.mean():.4f}  "
+          f"+/- {p2_scores.std():.4f}")
+    print(f"  P3 Optimised - mean r = {p3_scores.mean():.4f}  "
+          f"+/- {p3_scores.std():.4f}")
     print(f"  Improvement  : "
           f"+{(p3_scores.mean()/BASELINE_SCORE - 1)*100:.1f}%")
 
@@ -592,12 +593,12 @@ def main():
     print("\n" + "=" * 60)
     print("  ALL FIGURES SAVED")
     print("=" * 60)
-    print(f"  fig1 — Electrodogram side-by-side (P1 / P2 / P3)")
-    print(f"  fig2 — Channel envelope time traces")
-    print(f"  fig3 — Score distribution (box + histogram)")
-    print(f"  fig4 — Per-channel correlation bar chart")
-    print(f"  fig5 — Final results summary table")
-    print(f"  fig6 — Optimisation journey (baseline → best)")
+    print(f"  fig1 - Electrodogram side-by-side (P1 / P2 / P3)")
+    print(f"  fig2 - Channel envelope time traces")
+    print(f"  fig3 - Score distribution (box + histogram)")
+    print(f"  fig4 - Per-channel correlation bar chart")
+    print(f"  fig5 - Final results summary table")
+    print(f"  fig6 - Optimisation journey (baseline -> best)")
     print(f"\n  Output folder: {OUT_DIR}")
     print("\n[DONE]  Use these figures directly in your report / presentation.")
 

@@ -32,6 +32,7 @@ from p2_processing import (
     extract_envelope,
     compress_dynamic_range,
     downsample_to_frames,
+    find_transcript,
 )
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -113,7 +114,7 @@ def main():
     cfg = BEST_CONFIG
 
     print("=" * 60)
-    print("  Pipeline 3 — Optimised CI Processing")
+    print("  Pipeline 3 - Optimised CI Processing")
     print("=" * 60)
     print(f"  gamma      : {cfg['gamma']:.4f}  (default 0.40)")
     print(f"  n_channels : {cfg['n_channels']}       (default 16)")
@@ -123,9 +124,8 @@ def main():
     print(f"  Output dir : {OUT_DIR}")
     print("=" * 60)
 
-    # ── Collect all WAV files ──────────────────────────────────────────
-    wav_files = sorted(WAV_DIR.rglob("*.WAV")) + \
-                sorted(WAV_DIR.rglob("*.wav"))
+    # ── Collect all WAV files (unique and sorted) ──────────────────────
+    wav_files = sorted(list(set(WAV_DIR.rglob("*.WAV")) | set(WAV_DIR.rglob("*.wav"))))
 
     if len(wav_files) == 0:
         print(f"\n[ERROR] No WAV files found in {WAV_DIR}")
@@ -135,7 +135,7 @@ def main():
     print(f"\n  Found {len(wav_files)} WAV files to process ...\n")
 
     # ── Build filterbank ONCE — reuse for every file ───────────────────
-    sos_list, _ = build_mel_filterbank(
+    sos_list, band_edges = build_mel_filterbank(
         n_channels  = cfg["n_channels"],
         fmin        = cfg["fmin"],
         fmax        = cfg["fmax"],
@@ -145,6 +145,17 @@ def main():
 
     # ── Process ───────────────────────────────────────────────────────
     errors = []
+    from p1_processing import extract_log_mel_from_y
+    spec_cfg = {
+        "sr":         cfg["sr"],
+        "n_fft":      512,
+        "win_length": cfg["win_length"],
+        "hop_length": cfg["hop_length"],
+        "n_mels":     cfg["n_channels"],  # 14 channels
+        "fmin":       cfg["fmin"],
+        "fmax":       cfg["fmax"],
+    }
+
     for wav_path in tqdm(wav_files, desc="Processing", unit="file"):
         try:
             y, sr = sf.read(str(wav_path))
@@ -160,25 +171,40 @@ def main():
 
             # Generate optimised electrodogram
             elec = generate_electrodogram_p3(y, cfg, sos_list)   # (C, T)
+            log_mel = extract_log_mel_from_y(y, spec_cfg)
+
+            # Find transcript
+            transcript = find_transcript(str(wav_path))
+            if transcript is None:
+                transcript = ""
 
             # Build output filename  e.g. DR1_FCJF0_SA1.npy
             # Mirror the directory structure of p2
             rel   = wav_path.relative_to(WAV_DIR)
             parts = list(rel.parts)           # ['DR1', 'FCJF0', 'SA1.WAV']
             stem  = "_".join(parts[:-1] + [Path(parts[-1]).stem])
-            out_path = OUT_DIR / f"{stem}.npy"
+            out_path_npy = OUT_DIR / f"{stem}.npy"
+            out_path_npz = OUT_DIR / f"{stem}.npz"
 
-            np.save(str(out_path), elec)
+            # Save legacy .npy and new .npz containing both representations
+            np.save(str(out_path_npy), elec)
+            np.savez_compressed(
+                str(out_path_npz),
+                electrodogram=elec,
+                log_mel=log_mel,
+                transcript=np.array(transcript),
+                band_edges_hz=band_edges
+            )
 
         except Exception as exc:
             errors.append((wav_path, str(exc)))
 
     # ── Summary ───────────────────────────────────────────────────────
     n_ok  = len(wav_files) - len(errors)
-    print(f"\n  ✓ Saved {n_ok} electrodograms  →  {OUT_DIR}")
+    print(f"\n  [OK] Saved {n_ok} electrodograms to {OUT_DIR}")
 
     if errors:
-        print(f"\n  ✗ {len(errors)} files failed:")
+        print(f"\n  [FAIL] {len(errors)} files failed:")
         for p, e in errors[:5]:
             print(f"      {p.name}: {e}")
 

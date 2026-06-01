@@ -42,17 +42,8 @@ CONFIG = {
 # FEATURE EXTRACTION
 # ──────────────────────────────────────────────────────────────────────────────
 
-def extract_log_mel(wav_path: str, cfg: dict = CONFIG) -> np.ndarray:
-    """
-    Load a WAV file and return a normalised log-Mel spectrogram.
-
-    Returns
-    -------
-    log_mel_norm : np.ndarray, shape (n_mels, T)
-        Mean-variance normalised log-Mel spectrogram.
-    """
-    y, _ = librosa.load(wav_path, sr=cfg["sr"], mono=True)
-
+def extract_log_mel_from_y(y: np.ndarray, cfg: dict = CONFIG) -> np.ndarray:
+    """Extract normalised log-Mel spectrogram from waveform array."""
     mel_spec = librosa.feature.melspectrogram(
         y=y,
         sr=cfg["sr"],
@@ -67,10 +58,50 @@ def extract_log_mel(wav_path: str, cfg: dict = CONFIG) -> np.ndarray:
     # Log compression (fixes dynamic range)
     log_mel = librosa.power_to_db(mel_spec, ref=np.max)
 
-    # Mean-variance normalisation (spec requirement — was missing)
+    # Mean-variance normalisation
     log_mel_norm = (log_mel - log_mel.mean()) / (log_mel.std() + 1e-8)
 
     return log_mel_norm
+
+
+def extract_log_mel(wav_path: str, cfg: dict = CONFIG) -> np.ndarray:
+    """
+    Load a WAV file and return a normalised log-Mel spectrogram.
+
+    Returns
+    -------
+    log_mel_norm : np.ndarray, shape (n_mels, T)
+        Mean-variance normalised log-Mel spectrogram.
+    """
+    y, _ = librosa.load(wav_path, sr=cfg["sr"], mono=True)
+    return extract_log_mel_from_y(y, cfg)
+
+
+def extract_electrodogram_from_y(y: np.ndarray, cfg: dict = CONFIG) -> np.ndarray:
+    """
+    Generate electrodogram under P1 configuration (80 channels)
+    using the CI encoding steps.
+    """
+    from p2_processing import generate_electrodogram, build_mel_filterbank
+    ci_cfg = {
+        "sr":             cfg["sr"],
+        "win_length":     cfg["win_length"],
+        "hop_length":     cfg["hop_length"],
+        "pre_emph_alpha": 0.95,
+        "n_channels":     cfg["n_mels"],  # 80 channels
+        "fmin":           cfg["fmin"],    # 0 Hz
+        "fmax":           cfg["fmax"],    # 8000 Hz
+        "filter_order":   4,
+        "env_lp_cutoff":  400,
+        "env_lp_order":   4,
+        "gamma":          0.4,
+    }
+    sos_list, band_edges = build_mel_filterbank(
+        ci_cfg["n_channels"], ci_cfg["fmin"], ci_cfg["fmax"],
+        ci_cfg["sr"], ci_cfg["filter_order"]
+    )
+    return generate_electrodogram(y, ci_cfg, sos_list=sos_list, band_edges=band_edges)
+
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -82,7 +113,7 @@ def visualise_sample(wav_path: str, cfg: dict = CONFIG, save_dir: str = None):
 
     y, sr = librosa.load(wav_path, sr=cfg["sr"], mono=True)
 
-    fig, axes = plt.subplots(4, 1, figsize=(12, 14))
+    fig, axes = plt.subplots(5, 1, figsize=(12, 18))
     fig.suptitle(f"Pipeline 1 – Normal Hearing\n{os.path.basename(wav_path)}", fontsize=13)
 
     # 1. Raw waveform
@@ -128,12 +159,28 @@ def visualise_sample(wav_path: str, cfg: dict = CONFIG, save_dir: str = None):
     axes[3].set_title("Normalised Log-Mel (Pipeline Output — CNN Input)")
     fig.colorbar(axes[3].collections[0], ax=axes[3], label="Normalised dB")
 
+    # 5. P1 Electrodogram (Option A — 80 channels)
+    electrodogram = extract_electrodogram_from_y(y, cfg)
+    t_frames = np.arange(electrodogram.shape[1]) * cfg["hop_length"] / sr
+    im4 = axes[4].imshow(
+        electrodogram,
+        aspect="auto",
+        origin="lower",
+        extent=[t_frames[0], t_frames[-1], 0.5, cfg["n_mels"] + 0.5],
+        cmap="inferno",
+        vmin=0, vmax=1,
+    )
+    axes[4].set_title(f"P1 Electrodogram (Option A: C={cfg['n_mels']} electrodes) — Pipeline Output")
+    axes[4].set_xlabel("Time (s)")
+    axes[4].set_ylabel("Channel / Electrode")
+    fig.colorbar(im4, ax=axes[4], label="Compressed Amplitude")
+
     plt.tight_layout()
 
     if save_dir:
         out_path = os.path.join(save_dir, "sample_visualisation.png")
         plt.savefig(out_path, dpi=150)
-        print(f"  Saved visualisation → {out_path}")
+        print(f"  Saved visualisation -> {out_path}")
     else:
         plt.show()
 
@@ -164,12 +211,13 @@ def find_transcript(wav_path: str) -> str | None:
 
 def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
     """
-    Walk a TIMIT split directory (TRAIN or TEST), extract log-Mel features
-    for every utterance, and save compressed .npz files.
+    Walk a TIMIT split directory (TRAIN or TEST), extract both log-Mel and
+    electrodogram features for every utterance, and save compressed .npz files.
 
     Each .npz contains:
-        log_mel    – np.ndarray (80, T), normalised log-Mel spectrogram
-        transcript – str, raw text transcript
+        log_mel        – np.ndarray (80, T), normalised log-Mel spectrogram
+        electrodogram  – np.ndarray (80, T), P1 electrodogram
+        transcript     – str, raw text transcript
     """
     os.makedirs(output_dir, exist_ok=True)
 
@@ -197,7 +245,9 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
             continue
 
         try:
-            log_mel = extract_log_mel(wav_path, cfg)
+            y, _ = librosa.load(wav_path, sr=cfg["sr"], mono=True)
+            log_mel = extract_log_mel_from_y(y, cfg)
+            electrodogram = extract_electrodogram_from_y(y, cfg)
         except Exception as e:
             print(f"\n  [ERROR] {wav_path}: {e}")
             errors += 1
@@ -213,6 +263,7 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
         np.savez_compressed(
             os.path.join(output_dir, uid + ".npz"),
             log_mel=log_mel,
+            electrodogram=electrodogram,
             transcript=np.array(transcript)   # stored as 0-d object array
         )
 
@@ -232,10 +283,12 @@ def verify_output(output_dir: str, n_samples: int = 3):
     for fname in files[:n_samples]:
         data = np.load(os.path.join(output_dir, fname), allow_pickle=True)
         log_mel = data["log_mel"]
+        electrodogram = data["electrodogram"]
         transcript = str(data["transcript"])
         print(f"  {fname}")
-        print(f"    log_mel shape : {log_mel.shape}  (expected: 80 × T)")
-        print(f"    transcript    : {transcript[:60]}...")
+        print(f"    log_mel shape       : {log_mel.shape}  (expected: 80 × T)")
+        print(f"    electrodogram shape : {electrodogram.shape}  (expected: 80 × T)")
+        print(f"    transcript          : {transcript[:60]}...")
 
 
 # ──────────────────────────────────────────────────────────────────────────────

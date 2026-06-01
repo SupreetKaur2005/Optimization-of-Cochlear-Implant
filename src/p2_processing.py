@@ -344,7 +344,7 @@ def visualise_sample(wav_path: str, cfg: dict = CONFIG, save_dir: str = None):
     electrodogram = generate_electrodogram(y, cfg, sos_list=sos_list)
 
     # ── Figure ────────────────────────────────────────────────────────────────
-    fig, axes = plt.subplots(4, 1, figsize=(12, 16))
+    fig, axes = plt.subplots(5, 1, figsize=(12, 20))
     fig.suptitle(f"Pipeline 2 – CI Baseline Encoding\n{os.path.basename(wav_path)}",
                  fontsize=13)
 
@@ -396,12 +396,35 @@ def visualise_sample(wav_path: str, cfg: dict = CONFIG, save_dir: str = None):
     axes[3].set_yticklabels([f"E{k+1}" for k in range(cfg["n_channels"])], fontsize=7)
     fig.colorbar(im, ax=axes[3], label="Compressed Amplitude")
 
+    # 5. Normalised log-Mel (16 channels)
+    from p1_processing import extract_log_mel_from_y
+    spec_cfg = {
+        "sr":         cfg["sr"],
+        "n_fft":      512,
+        "win_length": cfg["win_length"],
+        "hop_length": cfg["hop_length"],
+        "n_mels":     cfg["n_channels"],
+        "fmin":       cfg["fmin"],
+        "fmax":       cfg["fmax"],
+    }
+    log_mel = extract_log_mel_from_y(y, spec_cfg)
+    im4 = axes[4].imshow(
+        log_mel,
+        aspect="auto",
+        origin="lower",
+        cmap="magma",
+    )
+    axes[4].set_title(f"Normalised Log-Mel Spectrogram (Option A: n_mels={cfg['n_channels']})")
+    axes[4].set_xlabel("Frame")
+    axes[4].set_ylabel("Mel Bin")
+    fig.colorbar(im4, ax=axes[4], label="Normalised dB")
+
     plt.tight_layout()
 
     if save_dir:
         out_path = os.path.join(save_dir, "sample_visualisation_p2.png")
         plt.savefig(out_path, dpi=150)
-        print(f"  Saved visualisation → {out_path}")
+        print(f"  Saved visualisation -> {out_path}")
     else:
         plt.show()
 
@@ -433,15 +456,16 @@ def find_transcript(wav_path: str) -> str | None:
 def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
     """
     Walk a TIMIT split directory (TRAIN or TEST), extract CI electrodograms
-    for every utterance, and save compressed .npz files.
+    and log-Mel spectrograms for every utterance, and save compressed .npz files.
 
     Each .npz contains:
         electrodogram  – np.ndarray (n_channels, T)
                          Compressed CI channel envelopes at frame rate.
+        log_mel        – np.ndarray (n_channels, T)
+                         16-channel log-Mel spectrogram
         transcript     – str, raw text transcript
         band_edges_hz  – np.ndarray (n_channels, 2)
                          Low/high Hz edges of each filterbank channel
-                         (useful for downstream analysis).
     """
     os.makedirs(output_dir, exist_ok=True)
 
@@ -470,6 +494,17 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
     skipped = 0
     errors  = 0
 
+    from p1_processing import extract_log_mel_from_y
+    spec_cfg = {
+        "sr":         cfg["sr"],
+        "n_fft":      512,
+        "win_length": cfg["win_length"],
+        "hop_length": cfg["hop_length"],
+        "n_mels":     cfg["n_channels"],
+        "fmin":       cfg["fmin"],
+        "fmax":       cfg["fmax"],
+    }
+
     for wav_path in tqdm(wav_files,
                          desc=f"Processing {os.path.basename(split_root)}",
                          unit="utt", dynamic_ncols=True):
@@ -480,9 +515,9 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
             continue
 
         try:
-            electrodogram = extract_electrodogram(
-                wav_path, cfg, sos_list=sos_list, band_edges=band_edges
-            )
+            y, _ = librosa.load(wav_path, sr=cfg["sr"], mono=True)
+            electrodogram = generate_electrodogram(y, cfg, sos_list=sos_list, band_edges=band_edges)
+            log_mel = extract_log_mel_from_y(y, spec_cfg)
         except Exception as e:
             print(f"\n  [ERROR] {wav_path}: {e}")
             errors += 1
@@ -498,6 +533,7 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
         np.savez_compressed(
             os.path.join(output_dir, uid + ".npz"),
             electrodogram=electrodogram,              # (C, T)
+            log_mel=log_mel,                          # (C, T)
             transcript=np.array(transcript),          # 0-d object array
             band_edges_hz=band_edges,                 # (C, 2) — diagnostic
         )
@@ -518,11 +554,14 @@ def verify_output(output_dir: str, n_samples: int = 3):
     for fname in files[:n_samples]:
         data = np.load(os.path.join(output_dir, fname), allow_pickle=True)
         electrodogram = data["electrodogram"]
+        log_mel       = data["log_mel"]
         transcript    = str(data["transcript"])
         band_edges    = data["band_edges_hz"]
         print(f"  {fname}")
         print(f"    electrodogram shape : {electrodogram.shape}  "
-              f"(expected: {CONFIG['n_channels']} × T)")
+              f"(expected: {CONFIG['n_channels']} x T)")
+        print(f"    log_mel shape       : {log_mel.shape}  "
+              f"(expected: {CONFIG['n_channels']} x T)")
         print(f"    freq range (ch1/ch16): "
               f"{band_edges[0, 0]:.1f}–{band_edges[0, 1]:.1f} Hz  /  "
               f"{band_edges[-1, 0]:.1f}–{band_edges[-1, 1]:.1f} Hz")
@@ -548,12 +587,12 @@ def main():
     output_dir = OUTPUT_DIR
 
     print("=" * 60)
-    print("  Pipeline 2 – CI Baseline Encoding (Electrodogram)")
+    print("  Pipeline 2 - CI Baseline Encoding (Electrodogram)")
     print("=" * 60)
     print(f"  TIMIT root  : {timit_root}")
     print(f"  Output dir  : {output_dir}")
     print(f"  Config      : sr={CONFIG['sr']} | channels={CONFIG['n_channels']} | "
-          f"γ={CONFIG['gamma']} | LP_cutoff={CONFIG['env_lp_cutoff']} Hz")
+          f"gamma={CONFIG['gamma']} | LP_cutoff={CONFIG['env_lp_cutoff']} Hz")
     print()
 
     # Optional diagnostic visualisation on one sample
@@ -574,7 +613,7 @@ def main():
             os.makedirs(vis_dir, exist_ok=True)
             visualise_sample(sample_wav, CONFIG, save_dir=vis_dir)
         else:
-            print("  [WARNING] No WAV file found — skipping visualisation.")
+            print("  [WARNING] No WAV file found - skipping visualisation.")
 
     # Process each requested split
     for split in SPLITS:

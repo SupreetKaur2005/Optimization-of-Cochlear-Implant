@@ -15,8 +15,8 @@ KEY DIFFERENCE FROM test_p1.py
 --------------------------------
 P2 electrodograms have shape (16, T)  —  16 CI channels × T frames.
 The frozen listener expects (T, 80).
-We transpose → (T, 16) then linearly interpolate the frequency axis
-16 → 80 using numpy so the same frozen model weights can be reused
+We transpose -> (T, 16) then linearly interpolate the frequency axis
+16 -> 80 using numpy so the same frozen model weights can be reused
 without any retraining.
 
 Usage:
@@ -83,19 +83,19 @@ def char_vocab():
 ALLOWED_CHARS = set(char_vocab())
 
 def normalize_text(text: str) -> str:
-    """Lowercase, keep allowed chars, replace apostrophe → space."""
+    """Lowercase, keep allowed chars, replace apostrophe -> space."""
     lowered  = text.lower()
     filtered = "".join(c for c in lowered if c in ALLOWED_CHARS)
     return " ".join(filtered.replace("'", " ").split())
 
 def ids_to_text(ids, chars):
-    """CTC token ids → string, collapsing apostrophe word separators."""
+    """CTC token ids -> string, collapsing apostrophe word separators."""
     raw     = "".join(chars[i - 1] for i in ids if 1 <= i <= len(chars))
     cleaned = raw.replace("'", " ")
     return " ".join(cleaned.split())
 
 # ─────────────────────────────────────────────────────────────────────────────
-# ELECTRODOGRAM → MODEL INPUT UPSAMPLER
+# ELECTRODOGRAM -> MODEL INPUT UPSAMPLER
 # ─────────────────────────────────────────────────────────────────────────────
 def upsample_electrodogram(electrodogram: np.ndarray,
                             target_channels: int = 80) -> np.ndarray:
@@ -120,7 +120,7 @@ def upsample_electrodogram(electrodogram: np.ndarray,
     -------
     upsampled : np.ndarray, shape (T, target_channels)
     """
-    # electrodogram: (C, T)  →  treat as (1, C, T) for interpolation
+    # electrodogram: (C, T)  ->  treat as (1, C, T) for interpolation
     x = torch.tensor(electrodogram, dtype=torch.float32).unsqueeze(0)  # (1, C, T)
     # interpolate along dim-1 (frequency) keeping T unchanged
     x = F.interpolate(x.unsqueeze(0),                # (1, 1, C, T)
@@ -137,10 +137,11 @@ def upsample_electrodogram(electrodogram: np.ndarray,
 class CNNBiLSTMCTC(nn.Module):
     def __init__(self, n_mels=80, vocab_size=29,
                  cnn_channels=(32, 64, 128),
-                 lstm_hidden=384, lstm_layers=3, dropout=0.0):
+                 lstm_hidden=384, lstm_layers=3, dropout=0.0,
+                 in_channels=1):
         super().__init__()
         cnn_blocks = []
-        in_ch = 1
+        in_ch = in_channels
         for out_ch in cnn_channels:
             cnn_blocks += [
                 nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1, bias=False),
@@ -165,39 +166,51 @@ class CNNBiLSTMCTC(nn.Module):
         self.fc = nn.Linear(lstm_hidden * 2, vocab_size + 1)
 
     def forward(self, x):
-        B, T, F = x.shape
-        x = x.unsqueeze(1)
-        x = self.cnn(x)
-        _, C, T2, F2 = x.shape
-        x = x.permute(0, 2, 1, 3).contiguous().view(B, T2, C * F2)
+        if x.ndim == 3:
+            B, T, F = x.shape
+            x = x.unsqueeze(1)                                        # (B, 1, T, 80)
+        else:
+            B, T, C, F = x.shape
+            x = x.permute(0, 2, 1, 3)                                 # (B, C, T, 80)
+        x = self.cnn(x)                                           # (B, C, T, F')
+        _, C_out, T2, F2 = x.shape
+        x = x.permute(0, 2, 1, 3).contiguous().view(B, T2, C_out * F2)
         x, _ = self.lstm(x)
         x = self.lstm_norm(x)
         return self.fc(x)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# DATASET  (loads electrodogram, upsamples 16→80)
+# DATASET  (loads electrodogram, upsamples 16->80)
 # ─────────────────────────────────────────────────────────────────────────────
 class TIMITCIDataset(Dataset):
     """
     Loads P2 .npz files (key: 'electrodogram', shape (16, T)).
-    Upsamples frequency axis 16 → 80 to match frozen P1 listener input.
+    Upsamples frequency axis 16 -> 80 to match frozen P1 listener input.
     """
-    def __init__(self, paths, chars, target_channels=80):
+    def __init__(self, paths, chars, target_channels=80, in_channels=1):
         self.paths           = paths
         self.char2id         = {c: i + 1 for i, c in enumerate(chars)}
         self.target_channels = target_channels
+        self.in_channels     = in_channels
 
     def __len__(self):
         return len(self.paths)
 
     def __getitem__(self, idx):
         data          = np.load(self.paths[idx], allow_pickle=True)
-        electrodogram = data["electrodogram"].astype(np.float32)  # (16, T)
+        electrodogram = data["electrodogram"].astype(np.float32)  # (CI_CHANNELS, T)
         raw           = str(data["transcript"])
 
-        # Upsample 16 → 80 channels for frozen model compatibility
-        features = upsample_electrodogram(electrodogram, self.target_channels)
-        # features: (T, 80)
+        if self.in_channels == 2:
+            log_mel = data["log_mel"].astype(np.float32) if "log_mel" in data else electrodogram
+            feat_elec = upsample_electrodogram(electrodogram, self.target_channels) # (T, 80)
+            feat_mel  = upsample_electrodogram(log_mel, self.target_channels)       # (T, 80)
+            t_len     = min(feat_elec.shape[0], feat_mel.shape[0])
+            feat_elec = feat_elec[:t_len, :]
+            feat_mel  = feat_mel[:t_len, :]
+            features  = np.stack([feat_mel, feat_elec], axis=1) # (T, 2, 80)
+        else:
+            features = upsample_electrodogram(electrodogram, self.target_channels) # (T, 80)
 
         tokens   = raw.strip().split()
         sentence = normalize_text(" ".join(tokens[2:]) if len(tokens) > 2 else raw)
@@ -344,7 +357,7 @@ def save_metrics_plots(all_results, final_cer, final_wer, sent_acc,
     ax.legend(fontsize=10, framealpha=0.9)
     ax.annotate(f"n = {len(cers):,}", xy=(0.97, 0.93),
                 xycoords="axes fraction", ha="right", fontsize=9, color=GREY)
-    _subtitle(fig, "Pipeline 2 — CI Baseline  (16-ch Electrodogram → Frozen P1 Listener)")
+    _subtitle(fig, "Pipeline 2 — CI Baseline  (16-ch Electrodogram -> Frozen P1 Listener)")
     fig.tight_layout()
     _save(fig, path); saved.append(path)
 
@@ -363,7 +376,7 @@ def save_metrics_plots(all_results, final_cer, final_wer, sent_acc,
     ax.set_ylabel("Utterance Count")
     ax.xaxis.set_major_formatter(pct_fmt)
     ax.legend(fontsize=10, framealpha=0.9)
-    _subtitle(fig, "Pipeline 2 — CI Baseline  (16-ch Electrodogram → Frozen P1 Listener)")
+    _subtitle(fig, "Pipeline 2 — CI Baseline  (16-ch Electrodogram -> Frozen P1 Listener)")
     fig.tight_layout()
     _save(fig, path); saved.append(path)
 
@@ -387,7 +400,7 @@ def save_metrics_plots(all_results, final_cer, final_wer, sent_acc,
     ax.axhline(30, color=GREY, lw=0.9, ls="--", alpha=0.6, zorder=2)
     ax.annotate("P1 no-LM ceiling ~30%", xy=(2.48, 30.5),
                 fontsize=8, color=GREY, va="bottom", ha="right")
-    _subtitle(fig, "Pipeline 2 — CI Baseline  (16-ch Electrodogram → Frozen P1 Listener)")
+    _subtitle(fig, "Pipeline 2 — CI Baseline  (16-ch Electrodogram -> Frozen P1 Listener)")
     fig.tight_layout()
     _save(fig, path); saved.append(path)
 
@@ -529,7 +542,7 @@ def save_metrics_plots(all_results, final_cer, final_wer, sent_acc,
     fig.tight_layout()
     _save(fig, path); saved.append(path)
 
-    # ── 9. Information Loss — P1 → P2 (6-panel focused drop analysis) ────────
+    # ── 9. Information Loss — P1 -> P2 (6-panel focused drop analysis) ────────
     if p1_results is not None:
         path = _stem(base_path, "09_information_loss")
 
@@ -567,7 +580,7 @@ def save_metrics_plots(all_results, final_cer, final_wer, sent_acc,
         gs  = fig.add_gridspec(3, 2, hspace=0.52, wspace=0.32,
                                left=0.07, right=0.96, top=0.92, bottom=0.06)
         fig.suptitle(
-            "Information Loss: Normal Hearing  →  Cochlear Implant Encoding\n"
+            "Information Loss: Normal Hearing  ->  Cochlear Implant Encoding\n"
             f"P1 (80 Mel bands, normal hearing)  vs  P2 ({CI_CHANNELS}-electrode electrodogram)",
             fontsize=15, fontweight="bold", color="#111827"
         )
@@ -716,7 +729,7 @@ def save_metrics_plots(all_results, final_cer, final_wer, sent_acc,
         fate_sizes  = [both_perfect, p1_lost, ci_stable, ci_bad, ci_gain]
         fate_labels = [
             f"Both perfect\n{both_perfect}",
-            f"P1 perfect → CI broken\n{p1_lost}  (critical loss)",
+            f"P1 perfect -> CI broken\n{p1_lost}  (critical loss)",
             f"Stable  (|ΔCER| <= 5pp)\n{ci_stable}",
             f"CI significantly worse\n(ΔCER > 5pp)  {ci_bad}",
             f"CI accidentally better\n{ci_gain}",
@@ -790,7 +803,7 @@ def main():
     print(f"  Device     : {DEVICE}")
     print(f"  NPZ dir    : {NPZ_DIR}")
     print(f"  Checkpoint : {CHECKPOINT}  [FROZEN — no retraining]")
-    print(f"  CI channels: {CI_CHANNELS} → upsampled to {N_MELS} for model input")
+    print(f"  CI channels: {CI_CHANNELS} -> upsampled to {N_MELS} for model input")
     print()
 
     # ── Collect test files ────────────────────────────────────────────────────
@@ -803,17 +816,7 @@ def main():
     VOCAB_SIZE = len(chars)
     blank_id   = 0
 
-    dataset = TIMITCIDataset(paths, chars, target_channels=N_MELS)
-    loader  = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=False,
-                         collate_fn=collate_fn, num_workers=0)
-
-    # ── Load frozen model ─────────────────────────────────────────────────────
-    model = CNNBiLSTMCTC(
-        n_mels=N_MELS, vocab_size=VOCAB_SIZE,
-        cnn_channels=CNN_CHANNELS, lstm_hidden=LSTM_HIDDEN,
-        lstm_layers=LSTM_LAYERS,  dropout=DROPOUT,
-    ).to(DEVICE)
-
+    # ── Load checkpoint and auto-detect model parameters ──────────────────────
     if not os.path.exists(CHECKPOINT):
         alt = CHECKPOINT.replace("asr_ctc_best.pt", "asr_ctc_swa.pt")
         if os.path.exists(alt):
@@ -828,15 +831,26 @@ def main():
     if any(k.startswith("module.") for k in state.keys()):
         state = {k.replace("module.", ""): v for k, v in state.items()}
 
+    # Auto-detect parameters from checkpoint
     ckpt_vocab = state["fc.weight"].shape[0] - 1
-    if ckpt_vocab != VOCAB_SIZE:
-        print(f"  [INFO] Rebuilding model: vocab={VOCAB_SIZE} → checkpoint={ckpt_vocab}")
-        VOCAB_SIZE = ckpt_vocab
-        model = CNNBiLSTMCTC(
-            n_mels=N_MELS, vocab_size=VOCAB_SIZE,
-            cnn_channels=CNN_CHANNELS, lstm_hidden=LSTM_HIDDEN,
-            lstm_layers=LSTM_LAYERS,  dropout=DROPOUT,
-        ).to(DEVICE)
+    VOCAB_SIZE = ckpt_vocab
+    blank_id   = 0
+
+    # Auto-detect input channels (cnn.0.weight shape is [out_ch, in_ch, k_h, k_w])
+    in_channels = state["cnn.0.weight"].shape[1] if "cnn.0.weight" in state else 1
+    print(f"  [INFO] Detected checkpoint params: vocab_size={VOCAB_SIZE}, in_channels={in_channels}")
+
+    dataset = TIMITCIDataset(paths, chars, target_channels=N_MELS, in_channels=in_channels)
+    loader  = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=False,
+                          collate_fn=collate_fn, num_workers=0)
+
+    # ── Instantiate frozen model ──────────────────────────────────────────────
+    model = CNNBiLSTMCTC(
+        n_mels=N_MELS, vocab_size=VOCAB_SIZE,
+        cnn_channels=CNN_CHANNELS, lstm_hidden=LSTM_HIDDEN,
+        lstm_layers=LSTM_LAYERS,  dropout=DROPOUT,
+        in_channels=in_channels,
+    ).to(DEVICE)
 
     model.load_state_dict(state)
     model.eval()
@@ -885,18 +899,18 @@ def main():
     final_wer  = total_wer_edits / max(total_wer_words, 1)
     sent_acc   = exact_match / max(n, 1)
 
-    # ── Print summary ─────────────────────────────────────────────────────────
+    # -- Print summary ---------------------------------------------------------
     print()
     print("=" * 60)
-    print("  EVALUATION RESULTS — Pipeline 2 (CI Baseline)")
+    print("  EVALUATION RESULTS - Pipeline 2 (CI Baseline)")
     print("=" * 60)
     print(f"  Utterances evaluated : {n}")
-    print(f"  CER  (↓ better)      : {final_cer * 100:.2f}%")
-    print(f"  WER  (↓ better)      : {final_wer * 100:.2f}%")
+    print(f"  CER  (lower = better)      : {final_cer * 100:.2f}%")
+    print(f"  WER  (lower = better)      : {final_wer * 100:.2f}%")
     print(f"  Sentence Accuracy    : {sent_acc * 100:.2f}%")
     print(f"  Exact matches        : {exact_match}/{n}")
 
-    # ── Load P1 results for delta reporting ───────────────────────────────────
+    # -- Load P1 results for delta reporting -----------------------------------
     p1_results = None
     if os.path.exists(P1_RESULTS_CSV):
         with open(P1_RESULTS_CSV, newline="", encoding="utf-8") as f:
@@ -909,14 +923,14 @@ def main():
         p1_acc = np.mean([r["exact"] for r in p1_results])
         print()
         print("  DELTA vs Pipeline 1 (intelligibility loss from CI encoding)")
-        print(f"  ΔCER  : {final_cer*100:.2f}% − {p1_cer*100:.2f}% = "
+        print(f"  dCER  : {final_cer*100:.2f}% - {p1_cer*100:.2f}% = "
               f"{(final_cer - p1_cer)*100:+.2f} pp")
-        print(f"  ΔWER  : {final_wer*100:.2f}% − {p1_wer*100:.2f}% = "
+        print(f"  dWER  : {final_wer*100:.2f}% - {p1_wer*100:.2f}% = "
               f"{(final_wer - p1_wer)*100:+.2f} pp")
-        print(f"  ΔAcc  : {sent_acc*100:.2f}% − {p1_acc*100:.2f}% = "
+        print(f"  dAcc  : {sent_acc*100:.2f}% - {p1_acc*100:.2f}% = "
               f"{(sent_acc - p1_acc)*100:+.2f} pp")
     else:
-        print(f"\n  [INFO] P1 results not found at {P1_RESULTS_CSV} — skipping delta.")
+        print(f"\n  [INFO] P1 results not found at {P1_RESULTS_CSV} - skipping delta.")
     print("=" * 60)
 
     # ── Sample predictions ────────────────────────────────────────────────────
@@ -934,13 +948,13 @@ def main():
             f, fieldnames=["uid", "reference", "predicted", "cer", "wer", "exact"])
         writer.writeheader()
         writer.writerows(all_results)
-    print(f"  Per-sample results → {RESULTS_CSV}")
+    print(f"  Per-sample results -> {RESULTS_CSV}")
 
     # ── Save all plots ────────────────────────────────────────────────────────
     saved = save_metrics_plots(all_results, final_cer, final_wer, sent_acc,
                                METRICS_PNG, p1_results=p1_results)
     for p in saved:
-        print(f"  Plot saved         → {p}")
+        print(f"  Plot saved         -> {p}")
     print("\nEvaluation complete.")
 
 

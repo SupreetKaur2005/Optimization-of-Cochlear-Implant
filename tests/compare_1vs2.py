@@ -16,8 +16,8 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 from collections import defaultdict
 
-P1_CSV      = "results/p1/results_p1.csv"
-P2_CSV      = "results/p2/results_p2.csv"
+P1_CSV      = "results_p1.csv"
+P2_CSV      = "results_p2.csv"
 OUT_DIR     = "."
 CI_CHANNELS = 16
 P1_BANDS    = 80

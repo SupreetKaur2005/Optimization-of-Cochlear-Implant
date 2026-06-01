@@ -35,7 +35,8 @@ def list_npz_files(folder: str):
     return sorted(str(p) for p in Path(folder).rglob("*.npz"))
 
 
-from data.text import char_vocab
+def char_vocab():
+    return list("abcdefghijklmnopqrstuvwxyz' .")
 
 ALLOWED_CHARS = set("abcdefghijklmnopqrstuvwxyz '")
 
@@ -47,6 +48,7 @@ def normalize_text(text: str) -> str:
 # CONFIG
 # ──────────────────────────────────────────────────────────────────────────────
 NPZ_DIR       = "processed-p1/timit/train"
+FEATURE_KEY   = "both"    # "log_mel", "electrodogram", or "both"
 BATCH_SIZE    = 16
 EPOCHS        = 120
 LR            = 1e-3
@@ -75,16 +77,29 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 # ──────────────────────────────────────────────────────────────────────────────
 def spec_augment(mel: torch.Tensor, freq_mask_f: int,
                   time_mask_t: int, num_masks: int = 2) -> torch.Tensor:
-    T, F = mel.shape
-    mel  = mel.clone()
-    for _ in range(num_masks):
-        f  = random.randint(0, freq_mask_f)
-        f0 = random.randint(0, max(F - f, 0))
-        mel[:, f0:f0 + f] = 0.0
-    for _ in range(num_masks):
-        t  = random.randint(0, min(time_mask_t, T - 1))
-        t0 = random.randint(0, max(T - t, 0))
-        mel[t0:t0 + t, :] = 0.0
+    if mel.ndim == 2:
+        T, F = mel.shape
+        mel  = mel.clone()
+        for _ in range(num_masks):
+            f  = random.randint(0, freq_mask_f)
+            f0 = random.randint(0, max(F - f, 0))
+            mel[:, f0:f0 + f] = 0.0
+        for _ in range(num_masks):
+            t  = random.randint(0, min(time_mask_t, T - 1))
+            t0 = random.randint(0, max(T - t, 0))
+            mel[t0:t0 + t, :] = 0.0
+    else:
+        # 3D tensor: (T, C, F)
+        T, C, F = mel.shape
+        mel  = mel.clone()
+        for _ in range(num_masks):
+            f  = random.randint(0, freq_mask_f)
+            f0 = random.randint(0, max(F - f, 0))
+            mel[:, :, f0:f0 + f] = 0.0
+        for _ in range(num_masks):
+            t  = random.randint(0, min(time_mask_t, T - 1))
+            t0 = random.randint(0, max(T - t, 0))
+            mel[t0:t0 + t, :, :] = 0.0
     return mel
 
 
@@ -151,21 +166,31 @@ def compute_cer(logits_batch, labels_batch, label_lens, blank_id=0):
 # DATASET
 # ──────────────────────────────────────────────────────────────────────────────
 class TIMITDataset(Dataset):
-    def __init__(self, paths, chars):
-        self.paths   = paths
-        self.char2id = {c: i + 1 for i, c in enumerate(chars)}
+    def __init__(self, paths, chars, feature_key="log_mel"):
+        self.paths       = paths
+        self.char2id     = {c: i + 1 for i, c in enumerate(chars)}
+        self.feature_key = feature_key
 
     def __len__(self):
         return len(self.paths)
 
     def __getitem__(self, idx):
         data     = np.load(self.paths[idx], allow_pickle=True)
-        log_mel  = data["log_mel"].astype(np.float32).T          # (T, 80)
+        if self.feature_key == "both":
+            log_mel = data["log_mel"].astype(np.float32)         # (80, T)
+            elec    = data["electrodogram"].astype(np.float32)   # (80, T)
+            t_len   = min(log_mel.shape[1], elec.shape[1])
+            log_mel = log_mel[:, :t_len]
+            elec    = elec[:, :t_len]
+            feat    = np.stack([log_mel, elec], axis=0)          # (2, 80, T)
+            feat    = feat.transpose(2, 0, 1)                    # (T, 2, 80)
+        else:
+            feat     = data[self.feature_key].astype(np.float32).T          # (T, C)
         raw      = str(data["transcript"])
         tokens   = raw.strip().split()
         sentence = normalize_text(" ".join(tokens[2:]) if len(tokens) > 2 else raw)
         label    = [self.char2id[c] for c in sentence if c in self.char2id]
-        return (torch.tensor(log_mel, dtype=torch.float32),
+        return (torch.tensor(feat, dtype=torch.float32),
                 torch.tensor(label,   dtype=torch.long))
 
 
@@ -184,12 +209,13 @@ def collate_fn(batch):
 class CNNBiLSTMCTC(nn.Module):
     def __init__(self, n_mels=80, vocab_size=29,
                  cnn_channels=(32, 64, 128),
-                 lstm_hidden=384, lstm_layers=3, dropout=0.35):
+                 lstm_hidden=384, lstm_layers=3, dropout=0.35,
+                 in_channels=1):
         super().__init__()
 
         # CNN feature extractor — frequency-only pooling keeps T intact
         cnn_blocks = []
-        in_ch = 1
+        in_ch = in_channels
         for out_ch in cnn_channels:
             cnn_blocks += [
                 nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1, bias=False),
@@ -219,11 +245,15 @@ class CNNBiLSTMCTC(nn.Module):
         self.fc = nn.Linear(lstm_hidden * 2, vocab_size + 1)
 
     def forward(self, x):
-        B, T, F = x.shape
-        x = x.unsqueeze(1)                                        # (B, 1, T, 80)
+        if x.ndim == 3:
+            B, T, F = x.shape
+            x = x.unsqueeze(1)                                        # (B, 1, T, 80)
+        else:
+            B, T, C, F = x.shape
+            x = x.permute(0, 2, 1, 3)                                 # (B, C, T, 80)
         x = self.cnn(x)                                           # (B, C, T, F')
-        _, C, T2, F2 = x.shape
-        x = x.permute(0, 2, 1, 3).contiguous().view(B, T2, C * F2)
+        _, C_out, T2, F2 = x.shape
+        x = x.permute(0, 2, 1, 3).contiguous().view(B, T2, C_out * F2)
         x, _ = self.lstm(x)                                       # (B, T, 2H)
         x = self.lstm_norm(x)                                     # #2 normalise
         return self.fc(x)                                         # (B, T, V+1)
@@ -242,8 +272,14 @@ def run_epoch(model, loader, criterion, optimizer, scaler, train=True):
         for mels, labels, mel_lens, label_lens in pbar:
 
             if train:
+                # Limit frequency masking to a fraction of the actual channel dimension
+                if mels[0].ndim == 2:
+                    T, F = mels[0].shape
+                else:
+                    T, C, F = mels[0].shape
+                f_mask = min(FREQ_MASK_F, max(1, F // 4))
                 mels = torch.stack([
-                    spec_augment(mels[i], FREQ_MASK_F, TIME_MASK_T, NUM_MASKS)
+                    spec_augment(mels[i], f_mask, TIME_MASK_T, NUM_MASKS)
                     for i in range(mels.shape[0])
                 ])
 
@@ -313,7 +349,7 @@ def save_loss_graph(train_losses, val_losses, val_cers,
     plt.tight_layout()
     plt.savefig(save_path, dpi=150)
     plt.close(fig)
-    print(f"  📈 Loss graph saved → {save_path}")
+    print(f"  Loss graph saved -> {save_path}")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -338,8 +374,8 @@ def main():
     chars = char_vocab()
     print(f"Vocab size: {len(chars)} chars + 1 blank = {len(chars)+1}")
 
-    train_ds = TIMITDataset(train_paths, chars)
-    val_ds   = TIMITDataset(val_paths,   chars)
+    train_ds = TIMITDataset(train_paths, chars, feature_key=FEATURE_KEY)
+    val_ds   = TIMITDataset(val_paths,   chars, feature_key=FEATURE_KEY)
 
     g = torch.Generator()
     g.manual_seed(SEED)
@@ -351,14 +387,27 @@ def main():
                               shuffle=False, collate_fn=collate_fn,
                               num_workers=0, pin_memory=True)
 
+    # ── Auto-detect input feature dimension ───────────────────────────────────
+    first_data = np.load(paths[0], allow_pickle=True)
+    if FEATURE_KEY == "both":
+        n_features = first_data["log_mel"].shape[0]
+        in_channels = 2
+    else:
+        if FEATURE_KEY not in first_data:
+            raise KeyError(f"Feature key '{FEATURE_KEY}' not found in first file {paths[0]}")
+        n_features = first_data[FEATURE_KEY].shape[0]
+        in_channels = 1
+    print(f"Auto-detected: in_channels = {in_channels}, height (n_mels) = {n_features}")
+
     # ── Model ─────────────────────────────────────────────────────────────────
     model = CNNBiLSTMCTC(
-        n_mels=80,
+        n_mels=n_features,
         vocab_size=len(chars),
         cnn_channels=CNN_CHANNELS,
         lstm_hidden=LSTM_HIDDEN,
         lstm_layers=LSTM_LAYERS,
         dropout=DROPOUT,
+        in_channels=in_channels,
     ).to(DEVICE)
 
     total_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
@@ -397,9 +446,13 @@ def main():
     epochs_no_improve = 0
 
     if os.path.exists("checkpoints/asr_ctc_best.pt"):
-        model.load_state_dict(torch.load("checkpoints/asr_ctc_best.pt",
-                                          map_location=DEVICE))
-        print("Resumed from checkpoints/asr_ctc_best.pt")
+        try:
+            model.load_state_dict(torch.load("checkpoints/asr_ctc_best.pt",
+                                              map_location=DEVICE))
+            print("Resumed from checkpoints/asr_ctc_best.pt")
+        except Exception as e:
+            print(f"Could not load checkpoint: {e}")
+            print("Starting training from scratch instead.")
 
     # ── History ───────────────────────────────────────────────────────────────
     train_losses, val_losses, val_cers = [], [], []
@@ -408,7 +461,7 @@ def main():
     for epoch in range(1, EPOCHS + 1):
 
         if epoch >= SWA_START and not swa_active:
-            print(f"  🔀 SWA activated at epoch {epoch}")
+            print(f"  SWA activated at epoch {epoch}")
             swa_active = True
 
         train_loss, _       = run_epoch(model, train_loader, criterion,
@@ -437,7 +490,7 @@ def main():
                 best_val_loss = val_loss
                 epochs_no_improve = 0
                 torch.save(model.state_dict(), "checkpoints/asr_ctc_best.pt")
-                print(f"  ✓ Saved best model (val_loss={val_loss:.4f}  CER={val_cer:.4f})")
+                print(f"  [SAVED] Saved best model (val_loss={val_loss:.4f}  CER={val_cer:.4f})")
             else:
                 epochs_no_improve += 1
                 if epochs_no_improve >= PATIENCE:
@@ -453,7 +506,7 @@ def main():
         print("\nUpdating SWA batch norm statistics...")
         torch.optim.swa_utils.update_bn(train_loader, swa_model, device=DEVICE)
         torch.save(swa_model.module.state_dict(), "checkpoints/asr_ctc_swa.pt")
-        print("SWA model saved → checkpoints/asr_ctc_swa.pt")
+        print("SWA model saved -> checkpoints/asr_ctc_swa.pt")
 
     save_loss_graph(train_losses, val_losses, val_cers)
     print(f"\nTraining complete.")

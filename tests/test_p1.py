@@ -222,8 +222,8 @@
 
 #     chars    = char_vocab()
 #     # Training used vocab_size=len(chars)=29, so fc output = 29+1 = 30 (blank at 0)
-#     # Verify: checkpoint fc.weight shape [30, 768] → vocab_size=29 ✓
-#     VOCAB_SIZE = len(chars)   # 29 chars → model fc = 30 outputs (29 + 1 blank)
+#     # Verify: checkpoint fc.weight shape [30, 768] -> vocab_size=29 ✓
+#     VOCAB_SIZE = len(chars)   # 29 chars -> model fc = 30 outputs (29 + 1 blank)
 #     blank_id   = 0            # CTC blank = index 0 (matches training)
 
 #     dataset = TIMITTestDataset(paths, chars)
@@ -259,7 +259,7 @@
 #     # Auto-detect vocab size from checkpoint fc layer to avoid size mismatch
 #     ckpt_vocab = state["fc.weight"].shape[0] - 1   # fc output = vocab+1 (blank at 0)
 #     if ckpt_vocab != VOCAB_SIZE:
-#         print(f"  [INFO] Rebuilding model: script vocab={VOCAB_SIZE} → checkpoint vocab={ckpt_vocab}")
+#         print(f"  [INFO] Rebuilding model: script vocab={VOCAB_SIZE} -> checkpoint vocab={ckpt_vocab}")
 #         VOCAB_SIZE = ckpt_vocab
 #         model = CNNBiLSTMCTC(
 #             n_mels=N_MELS, vocab_size=VOCAB_SIZE,
@@ -317,8 +317,8 @@
 #     print("  EVALUATION RESULTS — Pipeline 1 (Normal Hearing)")
 #     print("=" * 60)
 #     print(f"  Utterances evaluated : {n}")
-#     print(f"  CER  (↓ better)      : {final_cer * 100:.2f}%")
-#     print(f"  WER  (↓ better)      : {final_wer * 100:.2f}%")
+#     print(f"  CER  (lower = better)      : {final_cer * 100:.2f}%")
+#     print(f"  WER  (lower = better)      : {final_wer * 100:.2f}%")
 #     print(f"  Sentence Accuracy    : {sent_acc * 100:.2f}%")
 #     print(f"  Exact matches        : {exact_match}/{n}")
 #     print("=" * 60)
@@ -337,7 +337,7 @@
 #         writer = csv.DictWriter(f, fieldnames=["uid", "reference", "predicted", "cer", "wer", "exact"])
 #         writer.writeheader()
 #         writer.writerows(all_results)
-#     print(f"  Per-sample results → {RESULTS_CSV}")
+#     print(f"  Per-sample results -> {RESULTS_CSV}")
 
 #     # ── CER distribution plot ─────────────────────────────────────────────────
 #     cers = [r["cer"] for r in all_results]
@@ -382,7 +382,7 @@
 #     plt.tight_layout()
 #     plt.savefig(METRICS_PNG, dpi=150)
 #     plt.close(fig)
-#     print(f"  Metrics plot       → {METRICS_PNG}")
+#     print(f"  Metrics plot       -> {METRICS_PNG}")
 #     print("\nEvaluation complete.")
 
 
@@ -485,10 +485,11 @@ def ids_to_text(ids, chars):
 class CNNBiLSTMCTC(nn.Module):
     def __init__(self, n_mels=80, vocab_size=29,
                  cnn_channels=(32, 64, 128),
-                 lstm_hidden=384, lstm_layers=3, dropout=0.0):
+                 lstm_hidden=384, lstm_layers=3, dropout=0.0,
+                 in_channels=1):
         super().__init__()
         cnn_blocks = []
-        in_ch = 1
+        in_ch = in_channels
         for out_ch in cnn_channels:
             cnn_blocks += [
                 nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1, bias=False),
@@ -513,11 +514,15 @@ class CNNBiLSTMCTC(nn.Module):
         self.fc = nn.Linear(lstm_hidden * 2, vocab_size + 1)
 
     def forward(self, x):
-        B, T, F = x.shape
-        x = x.unsqueeze(1)
-        x = self.cnn(x)
-        _, C, T2, F2 = x.shape
-        x = x.permute(0, 2, 1, 3).contiguous().view(B, T2, C * F2)
+        if x.ndim == 3:
+            B, T, F = x.shape
+            x = x.unsqueeze(1)                                        # (B, 1, T, 80)
+        else:
+            B, T, C, F = x.shape
+            x = x.permute(0, 2, 1, 3)                                 # (B, C, T, 80)
+        x = self.cnn(x)                                           # (B, C, T, F')
+        _, C_out, T2, F2 = x.shape
+        x = x.permute(0, 2, 1, 3).contiguous().view(B, T2, C_out * F2)
         x, _ = self.lstm(x)
         x = self.lstm_norm(x)
         return self.fc(x)
@@ -526,22 +531,33 @@ class CNNBiLSTMCTC(nn.Module):
 # DATASET
 # ─────────────────────────────────────────────────────────────────────────────
 class TIMITTestDataset(Dataset):
-    def __init__(self, paths, chars):
-        self.paths   = paths
-        self.char2id = {c: i + 1 for i, c in enumerate(chars)}
+    def __init__(self, paths, chars, in_channels=1):
+        self.paths       = paths
+        self.char2id     = {c: i + 1 for i, c in enumerate(chars)}
+        self.in_channels = in_channels
 
     def __len__(self):
         return len(self.paths)
 
     def __getitem__(self, idx):
         data    = np.load(self.paths[idx], allow_pickle=True)
-        log_mel = data["log_mel"].astype(np.float32).T          # (T, 80)
+        if self.in_channels == 2:
+            log_mel = data["log_mel"].astype(np.float32)         # (80, T)
+            elec    = data["electrodogram"].astype(np.float32)   # (80, T)
+            t_len   = min(log_mel.shape[1], elec.shape[1])
+            log_mel = log_mel[:, :t_len]
+            elec    = elec[:, :t_len]
+            feat    = np.stack([log_mel, elec], axis=0)          # (2, 80, T)
+            feat    = feat.transpose(2, 0, 1)                    # (T, 2, 80)
+        else:
+            key = "log_mel" if "log_mel" in data else list(data.keys())[0]
+            feat = data[key].astype(np.float32).T               # (T, 80)
         raw     = str(data["transcript"])
         tokens  = raw.strip().split()
         sentence = normalize_text(" ".join(tokens[2:]) if len(tokens) > 2 else raw)
         label   = [self.char2id[c] for c in sentence if c in self.char2id]
         uid     = Path(self.paths[idx]).stem
-        return (torch.tensor(log_mel, dtype=torch.float32),
+        return (torch.tensor(feat, dtype=torch.float32),
                 torch.tensor(label,   dtype=torch.long),
                 sentence, uid)
 
@@ -905,7 +921,7 @@ def save_metrics_plots(all_results, final_cer, final_wer, sent_acc, base_path):
 # ─────────────────────────────────────────────────────────────────────────────
 def main():
     print("=" * 60)
-    print("  Pipeline 1 — Test Evaluation")
+    print("  Pipeline 1 - Test Evaluation")
     print("=" * 60)
     print(f"  Device     : {DEVICE}")
     print(f"  NPZ dir    : {NPZ_DIR}")
@@ -920,24 +936,11 @@ def main():
 
     chars    = char_vocab()
     # Training used vocab_size=len(chars)=29, so fc output = 29+1 = 30 (blank at 0)
-    # Verify: checkpoint fc.weight shape [30, 768] → vocab_size=29 ✓
-    VOCAB_SIZE = len(chars)   # 29 chars → model fc = 30 outputs (29 + 1 blank)
+    # Verify: checkpoint fc.weight shape [30, 768] -> vocab_size=29 ✓
+    VOCAB_SIZE = len(chars)   # 29 chars -> model fc = 30 outputs (29 + 1 blank)
     blank_id   = 0            # CTC blank = index 0 (matches training)
 
-    dataset = TIMITTestDataset(paths, chars)
-    loader  = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=False,
-                         collate_fn=collate_fn, num_workers=0)
-
-    # ── Load model ────────────────────────────────────────────────────────────
-    model = CNNBiLSTMCTC(
-        n_mels=N_MELS,
-        vocab_size=VOCAB_SIZE,
-        cnn_channels=CNN_CHANNELS,
-        lstm_hidden=LSTM_HIDDEN,
-        lstm_layers=LSTM_LAYERS,
-        dropout=DROPOUT,
-    ).to(DEVICE)
-
+    # ── Load checkpoint and auto-detect model parameters ──────────────────────
     if not os.path.exists(CHECKPOINT):
         # Try SWA model as fallback
         alt = CHECKPOINT.replace("asr_ctc_best.pt", "asr_ctc_swa.pt")
@@ -954,16 +957,29 @@ def main():
     if any(k.startswith("module.") for k in state.keys()):
         state = {k.replace("module.", ""): v for k, v in state.items()}
 
-    # Auto-detect vocab size from checkpoint fc layer to avoid size mismatch
+    # Auto-detect parameters from checkpoint
     ckpt_vocab = state["fc.weight"].shape[0] - 1   # fc output = vocab+1 (blank at 0)
-    if ckpt_vocab != VOCAB_SIZE:
-        print(f"  [INFO] Rebuilding model: script vocab={VOCAB_SIZE} → checkpoint vocab={ckpt_vocab}")
-        VOCAB_SIZE = ckpt_vocab
-        model = CNNBiLSTMCTC(
-            n_mels=N_MELS, vocab_size=VOCAB_SIZE,
-            cnn_channels=CNN_CHANNELS, lstm_hidden=LSTM_HIDDEN,
-            lstm_layers=LSTM_LAYERS, dropout=DROPOUT,
-        ).to(DEVICE)
+    VOCAB_SIZE = ckpt_vocab
+    blank_id   = 0            # CTC blank = index 0 (matches training)
+
+    # Auto-detect input channels (cnn.0.weight shape is [out_ch, in_ch, k_h, k_w])
+    in_channels = state["cnn.0.weight"].shape[1] if "cnn.0.weight" in state else 1
+    print(f"  [INFO] Detected checkpoint params: vocab_size={VOCAB_SIZE}, in_channels={in_channels}")
+
+    dataset = TIMITTestDataset(paths, chars, in_channels=in_channels)
+    loader  = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=False,
+                          collate_fn=collate_fn, num_workers=0)
+
+    # ── Instantiate model ─────────────────────────────────────────────────────
+    model = CNNBiLSTMCTC(
+        n_mels=N_MELS,
+        vocab_size=VOCAB_SIZE,
+        cnn_channels=CNN_CHANNELS,
+        lstm_hidden=LSTM_HIDDEN,
+        lstm_layers=LSTM_LAYERS,
+        dropout=DROPOUT,
+        in_channels=in_channels,
+    ).to(DEVICE)
 
     model.load_state_dict(state)
     model.eval()
@@ -1012,11 +1028,11 @@ def main():
     # ── Print summary ─────────────────────────────────────────────────────────
     print()
     print("=" * 60)
-    print("  EVALUATION RESULTS — Pipeline 1 (Normal Hearing)")
+    print("  EVALUATION RESULTS - Pipeline 1 (Normal Hearing)")
     print("=" * 60)
     print(f"  Utterances evaluated : {n}")
-    print(f"  CER  (↓ better)      : {final_cer * 100:.2f}%")
-    print(f"  WER  (↓ better)      : {final_wer * 100:.2f}%")
+    print(f"  CER  (lower = better)      : {final_cer * 100:.2f}%")
+    print(f"  WER  (lower = better)      : {final_wer * 100:.2f}%")
     print(f"  Sentence Accuracy    : {sent_acc * 100:.2f}%")
     print(f"  Exact matches        : {exact_match}/{n}")
     print("=" * 60)
@@ -1035,12 +1051,12 @@ def main():
         writer = csv.DictWriter(f, fieldnames=["uid", "reference", "predicted", "cer", "wer", "exact"])
         writer.writeheader()
         writer.writerows(all_results)
-    print(f"  Per-sample results → {RESULTS_CSV}")
+    print(f"  Per-sample results -> {RESULTS_CSV}")
 
     # ── Save all plots as separate files ─────────────────────────────────────
     saved = save_metrics_plots(all_results, final_cer, final_wer, sent_acc, METRICS_PNG)
     for p in saved:
-        print(f"  Plot saved         → {p}")
+        print(f"  Plot saved         -> {p}")
     print("\nEvaluation complete.")
 
 

@@ -4,6 +4,7 @@ MUSAN/
 musan/
 processed-p1/
 processed-p2/
+processed-p3/
 
 # ── Audio files ───────────────────────────────────────────
 *.wav
@@ -15,11 +16,6 @@ processed-p2/
 *.npz
 *.pkl
 *.npy
-
-# ── Visualisations ────────────────────────────────────────
-*.png
-*.jpg
-*.jpeg
 
 # ── Legacy data folder ────────────────────────────────────
 data/

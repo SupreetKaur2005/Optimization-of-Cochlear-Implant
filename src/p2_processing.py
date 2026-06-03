@@ -289,42 +289,83 @@ def generate_electrodogram(y: np.ndarray, cfg: dict,
     return electrodogram
 
 
-def resynthesize_noise_vocoder(y: np.ndarray, cfg: dict, sos_list: list) -> np.ndarray:
+def resynthesize_noise_vocoder(y: np.ndarray, cfg: dict, sos_list: list, device: str = None) -> np.ndarray:
     """
-    Resynthesizes a waveform from channel envelopes using a noise-carrier vocoder.
+    Resynthesizes a waveform from channel envelopes using a noise-carrier vocoder,
+    ported to PyTorch (torchaudio.functional.lfilter) for reproducibility and speed.
     """
-    sr = cfg["sr"]
-    alpha = cfg["pre_emph_alpha"]
-    gamma = cfg["gamma"]
+    import torch
+    import torchaudio.functional as TAF
 
-    # 1. Pre-emphasis
-    y_pe = apply_pre_emphasis(y, alpha=alpha)
+    if device is None:
+        device = "cuda" if (torch.cuda.is_available() and not cfg.get("force_cpu", False)) else "cpu"
+    device = torch.device(device)
+    dtype = torch.float32
 
-    # 2. Deterministic white noise carrier generation (for reproducibility)
+    # 1. Prepare inputs as PyTorch tensors
+    y_pt = torch.tensor(y, dtype=dtype, device=device).unsqueeze(0) # (1, L)
+
+    # 2. Pre-emphasis in PyTorch
+    y_pe = torch.zeros_like(y_pt)
+    y_pe[:, 0] = y_pt[:, 0]
+    y_pe[:, 1:] = y_pt[:, 1:] - cfg["pre_emph_alpha"] * y_pt[:, :-1]
+
+    # 3. Deterministic white noise carrier generation
     rng = np.random.default_rng(42)
-    noise = rng.normal(0.0, 1.0, size=len(y_pe))
+    noise_np = rng.normal(0.0, 1.0, size=(1, len(y))).astype(np.float32)
+    noise = torch.tensor(noise_np, dtype=dtype, device=device)
 
-    resynthesized = np.zeros_like(y_pe)
+    resynthesized = torch.zeros_like(y_pe)
 
-    for k, sos in enumerate(sos_list):
+    # 4. Butterworth filter for envelope extraction
+    nyq = cfg["sr"] / 2.0
+    sos_lp = butter(cfg["env_lp_order"], cfg["env_lp_cutoff"] / nyq, btype="low", output="sos")
+    sos_lp_pt = torch.tensor(sos_lp, dtype=dtype, device=device)
+
+    # Helper for forward-backward filtering
+    def sosfilt_pt(x, sos):
+        if not isinstance(sos, torch.Tensor):
+            sos = torch.tensor(sos, dtype=x.dtype, device=x.device)
+        for i in range(sos.shape[0]):
+            b = sos[i, :3]
+            a = sos[i, 3:]
+            x = TAF.lfilter(x, a, b)
+        return x
+
+    def sosfiltfilt_pt(x, sos):
+        y_f = sosfilt_pt(x, sos)
+        y_rev = torch.flip(y_f, dims=[-1])
+        y_rev_f = sosfilt_pt(y_rev, sos)
+        return torch.flip(y_rev_f, dims=[-1])
+
+    for k, sos_bp_np in enumerate(sos_list):
+        sos_bp = torch.tensor(sos_bp_np, dtype=dtype, device=device)
+
         # Bandpass filter original speech
-        ch_signal = sosfiltfilt(sos, y_pe)
+        ch_signal = sosfiltfilt_pt(y_pe, sos_bp)
+
         # Extract envelope
-        env = extract_envelope(ch_signal, sr, lp_cutoff=cfg["env_lp_cutoff"], lp_order=cfg["env_lp_order"])
+        rectified = torch.abs(ch_signal)
+        env = sosfiltfilt_pt(rectified, sos_lp_pt)
+        env = torch.clamp(env, min=0.0)
+
         # Compress dynamic range
-        compressed = compress_dynamic_range(env, gamma=gamma)
+        env_max = env.max(dim=-1, keepdim=True).values
+        compressed = torch.where(env_max > 1e-10, env / (env_max + 1e-10), env)
+        compressed = torch.pow(compressed, cfg["gamma"])
+
         # Filter noise carrier to matching band
-        noise_ch = sosfiltfilt(sos, noise)
+        noise_ch = sosfiltfilt_pt(noise, sos_bp)
+
         # Modulate and accumulate
         resynthesized += noise_ch * compressed
 
     # Normalize RMS to match original audio level
-    rms_orig = np.sqrt(np.mean(y ** 2))
-    rms_resyn = np.sqrt(np.mean(resynthesized ** 2))
-    if rms_resyn > 1e-10:
-        resynthesized = resynthesized * (rms_orig / rms_resyn)
+    rms_orig = torch.sqrt(torch.mean(y_pt ** 2, dim=-1, keepdim=True) + 1e-10)
+    rms_resyn = torch.sqrt(torch.mean(resynthesized ** 2, dim=-1, keepdim=True) + 1e-10)
+    resynthesized = resynthesized * (rms_orig / rms_resyn)
 
-    return resynthesized
+    return resynthesized.squeeze(0).cpu().numpy()
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -491,20 +532,62 @@ def find_transcript(wav_path: str) -> str | None:
 # BATCH PROCESSING
 # ──────────────────────────────────────────────────────────────────────────────
 
+def process_single_file_worker(args):
+    import os
+    import numpy as np
+    import librosa
+    import torch
+    from pathlib import Path
+    from p2_processing import find_transcript, generate_electrodogram, resynthesize_noise_vocoder
+    from p1_processing import extract_log_mel_from_y
+
+    torch.set_num_threads(1)
+    wav_path, cfg, sos_list, band_edges, output_dir, spec_cfg, spec_cfg_p1 = args
+
+    transcript = find_transcript(wav_path)
+    if transcript is None:
+        return "skipped", wav_path, None
+
+    try:
+        y, _ = librosa.load(wav_path, sr=cfg["sr"], mono=True)
+        
+        cfg_worker = dict(cfg)
+        cfg_worker["force_cpu"] = True
+        
+        # 1. CI encode
+        raw_elec = generate_electrodogram(y, cfg_worker, sos_list=sos_list, band_edges=band_edges)
+        # 2. Resynthesize
+        y_voc = resynthesize_noise_vocoder(y, cfg_worker, sos_list, device="cpu")
+        # 3. Extract log-mel of vocoded speech
+        electrodogram = extract_log_mel_from_y(y_voc, spec_cfg_p1)
+        # Original 16-channel log_mel
+        log_mel = extract_log_mel_from_y(y, spec_cfg)
+
+        parts   = Path(wav_path).parts
+        utt_id  = Path(wav_path).stem.upper()
+        speaker = parts[-2] if len(parts) >= 2 else "UNK"
+        dialect = parts[-3] if len(parts) >= 3 else "UNK"
+        uid     = f"{dialect}_{speaker}_{utt_id}"
+
+        np.savez_compressed(
+            os.path.join(output_dir, uid + ".npz"),
+            electrodogram=electrodogram,
+            raw_electrodogram=raw_elec,
+            log_mel=log_mel,
+            transcript=np.array(transcript),
+            band_edges_hz=band_edges,
+        )
+        return "success", wav_path, None
+    except Exception as e:
+        return "error", wav_path, str(e)
+
+
 def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
     """
     Walk a TIMIT split directory (TRAIN or TEST), extract CI electrodograms
     and log-Mel spectrograms for every utterance, and save compressed .npz files.
-
-    Each .npz contains:
-        electrodogram  – np.ndarray (n_channels, T)
-                         Compressed CI channel envelopes at frame rate.
-        log_mel        – np.ndarray (n_channels, T)
-                         16-channel log-Mel spectrogram
-        transcript     – str, raw text transcript
-        band_edges_hz  – np.ndarray (n_channels, 2)
-                         Low/high Hz edges of each filterbank channel
     """
+    import concurrent.futures
     os.makedirs(output_dir, exist_ok=True)
 
     # Build the filterbank ONCE — shared across all utterances (efficiency)
@@ -529,9 +612,6 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
         print(f"  [WARNING] No WAV files found under: {split_root}")
         return
 
-    skipped = 0
-    errors  = 0
-
     from p1_processing import extract_log_mel_from_y
     spec_cfg = {
         "sr":         cfg["sr"],
@@ -552,48 +632,38 @@ def process_split(split_root: str, output_dir: str, cfg: dict = CONFIG):
         "fmax":       8000,
     }
 
-    for wav_path in tqdm(wav_files,
-                         desc=f"Processing {os.path.basename(split_root)}",
-                         unit="utt", dynamic_ncols=True):
+    max_workers = max(1, (os.cpu_count() or 4) - 1)
+    print(f"  Processing split in parallel using {max_workers} worker processes...")
 
-        transcript = find_transcript(wav_path)
-        if transcript is None:
+    worker_args = [
+        (wav_path, cfg, sos_list, band_edges, output_dir, spec_cfg, spec_cfg_p1)
+        for wav_path in wav_files
+    ]
+
+    skipped = 0
+    errors  = 0
+    success = 0
+
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:
+        results = list(tqdm(
+            executor.map(process_single_file_worker, worker_args),
+            total=len(worker_args),
+            desc=f"Processing {os.path.basename(split_root)}",
+            unit="utt",
+            dynamic_ncols=True
+        ))
+
+    for status, wav_path, err_msg in results:
+        if status == "skipped":
             skipped += 1
-            continue
-
-        try:
-            y, _ = librosa.load(wav_path, sr=cfg["sr"], mono=True)
-            # 1. CI encode: generate 16-channel electrodogram
-            raw_elec = generate_electrodogram(y, cfg, sos_list=sos_list, band_edges=band_edges)
-            # 2. Resynthesize to waveform using noise vocoder
-            y_voc = resynthesize_noise_vocoder(y, cfg, sos_list)
-            # 3. Extract 80-channel log-Mel from vocoded waveform
-            electrodogram = extract_log_mel_from_y(y_voc, spec_cfg_p1)
-            # Original 16-channel log_mel
-            log_mel = extract_log_mel_from_y(y, spec_cfg)
-        except Exception as e:
-            print(f"\n  [ERROR] {wav_path}: {e}")
+        elif status == "error":
+            print(f"\n  [ERROR] {wav_path}: {err_msg}")
             errors += 1
-            continue
-
-        # Build unique ID from dialect / speaker / utterance
-        parts   = Path(wav_path).parts
-        utt_id  = Path(wav_path).stem.upper()
-        speaker = parts[-2] if len(parts) >= 2 else "UNK"
-        dialect = parts[-3] if len(parts) >= 3 else "UNK"
-        uid     = f"{dialect}_{speaker}_{utt_id}"
-
-        np.savez_compressed(
-            os.path.join(output_dir, uid + ".npz"),
-            electrodogram=electrodogram,              # (80, T) - 80-mel of vocoded speech
-            raw_electrodogram=raw_elec,               # (C, T) - raw CI electrodogram
-            log_mel=log_mel,                          # (C, T)
-            transcript=np.array(transcript),          # 0-d object array
-            band_edges_hz=band_edges,                 # (C, 2) — diagnostic
-        )
+        else:
+            success += 1
 
     total = len(wav_files)
-    print(f"\n  Done — {total - skipped - errors}/{total} saved "
+    print(f"\n  Done — {success}/{total} saved "
           f"| {skipped} skipped (no transcript) | {errors} errors")
 
 
@@ -631,7 +701,7 @@ def verify_output(output_dir: str, n_samples: int = 3):
 
 TIMIT_ROOT = "TIMIT"               # relative to folder where script lives
 OUTPUT_DIR = "processed-p2\\timit" # output folder (created automatically)
-SPLITS     = ["TRAIN", "TEST"]     # splits to process
+SPLITS     = ["TEST"]     # splits to process
 VISUALISE  = True                  # set False to skip the diagnostic plot
 
 

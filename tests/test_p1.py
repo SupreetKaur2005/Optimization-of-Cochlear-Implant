@@ -573,16 +573,18 @@ def collate_fn(batch):
 # ─────────────────────────────────────────────────────────────────────────────
 # DECODING
 # ─────────────────────────────────────────────────────────────────────────────
-def greedy_decode_batch(logits_batch, blank_id=0):
+def greedy_decode_batch(logits_batch, lengths=None, blank_id=0):
     """
     logits_batch : (B, T, V+1)
+    lengths      : list or tensor of actual lengths per sample (optional)
     Returns list of decoded token-id lists.
     """
     preds = torch.argmax(logits_batch, dim=-1).cpu().tolist()
     decoded = []
-    for pred_seq in preds:
+    for i, pred_seq in enumerate(preds):
         out, prev = [], None
-        for p in pred_seq:
+        length = len(pred_seq) if lengths is None else lengths[i]
+        for p in pred_seq[:length]:
             if p != prev and p != blank_id:
                 out.append(p)
             prev = p
@@ -998,7 +1000,7 @@ def main():
             mels = mels.to(DEVICE)
 
             logits   = model(mels)           # (B, T, V+1)
-            decoded  = greedy_decode_batch(logits, blank_id=blank_id)
+            decoded  = greedy_decode_batch(logits, lengths=mel_lens, blank_id=blank_id)
 
             for i, (pred_ids, ref_text, uid) in enumerate(zip(decoded, sentences, uids)):
                 pred_text = ids_to_text(pred_ids, chars)

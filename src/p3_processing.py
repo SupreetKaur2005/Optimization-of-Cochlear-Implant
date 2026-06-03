@@ -107,10 +107,70 @@ def generate_electrodogram_p3(
     return np.stack(channel_frames, axis=0).astype(np.float32)
 
 
+def process_single_file_worker_p3(args):
+    import os
+    import numpy as np
+    import soundfile as sf
+    import torch
+    from pathlib import Path
+    from p2_processing import find_transcript, resynthesize_noise_vocoder
+    from p1_processing import extract_log_mel_from_y
+    from p3_processing import generate_electrodogram_p3
+
+    torch.set_num_threads(1)
+    wav_path, cfg, sos_list, band_edges, split_wav_dir, split_out_dir, spec_cfg, spec_cfg_p1 = args
+
+    try:
+        y, sr = sf.read(str(wav_path))
+        if y.ndim > 1:
+            y = y.mean(axis=1)
+        if sr != cfg["sr"]:
+            import librosa
+            y = librosa.resample(y, orig_sr=sr, target_sr=cfg["sr"])
+
+        cfg_worker = dict(cfg)
+        cfg_worker["force_cpu"] = True
+
+        # 1. CI encode: generate optimised electrodogram
+        raw_elec = generate_electrodogram_p3(y, cfg_worker, sos_list)   # (C, T)
+        # 2. Resynthesize to waveform using noise vocoder
+        y_voc = resynthesize_noise_vocoder(y, cfg_worker, sos_list, device="cpu")
+        # 3. Extract 80-channel log-Mel from vocoded waveform
+        electrodogram = extract_log_mel_from_y(y_voc, spec_cfg_p1)
+        # Original 14-channel log_mel
+        log_mel = extract_log_mel_from_y(y, spec_cfg)
+
+        transcript = find_transcript(str(wav_path))
+        if transcript is None:
+            transcript = ""
+
+        # Build output filename  e.g. DR1_FCJF0_SA1.npy
+        rel   = wav_path.relative_to(split_wav_dir)
+        parts = list(rel.parts)           # ['DR1', 'FCJF0', 'SA1.WAV']
+        stem  = "_".join(parts[:-1] + [Path(parts[-1]).stem])
+        out_path_npy = split_out_dir / f"{stem}.npy"
+        out_path_npz = split_out_dir / f"{stem}.npz"
+
+        # Save legacy .npy and new .npz containing both representations
+        np.save(str(out_path_npy), raw_elec)
+        np.savez_compressed(
+            str(out_path_npz),
+            electrodogram=electrodogram,          # (80, T) - 80-mel of vocoded speech
+            raw_electrodogram=raw_elec,           # (C, T) - raw 14-ch electrodogram
+            log_mel=log_mel,                      # (C, T)
+            transcript=np.array(transcript),
+            band_edges_hz=band_edges
+        )
+        return "success", wav_path, None
+    except Exception as exc:
+        return "error", wav_path, str(exc)
+
+
 # ══════════════════════════════════════════════════════════════════════════
 #  MAIN
 # ══════════════════════════════════════════════════════════════════════════
 def main():
+    import concurrent.futures
     cfg = BEST_CONFIG
 
     print("=" * 60)
@@ -153,7 +213,13 @@ def main():
         "fmax":       8000,
     }
 
-    for split in SPLITS:
+    max_workers = max(1, (os.cpu_count() or 4) - 1)
+    print(f"  Processing split in parallel using {max_workers} worker processes...")
+
+    # We only process splits defined in SPLITS
+    splits_to_process = ["TEST"]
+
+    for split in splits_to_process:
         split_wav_dir = TIMIT_ROOT / split
         split_out_dir = OUTPUT_DIR / split.lower()
         split_out_dir.mkdir(parents=True, exist_ok=True)
@@ -166,62 +232,35 @@ def main():
 
         print(f"  Found {len(wav_files)} WAV files to process ...")
 
-        errors = []
-        for wav_path in tqdm(wav_files, desc=f"Processing {split}", unit="file"):
-            try:
-                y, sr = sf.read(str(wav_path))
+        worker_args = [
+            (wav_path, cfg, sos_list, band_edges, split_wav_dir, split_out_dir, spec_cfg, spec_cfg_p1)
+            for wav_path in wav_files
+        ]
 
-                # Mono conversion
-                if y.ndim > 1:
-                    y = y.mean(axis=1)
+        errors = 0
+        success = 0
 
-                # Resample if needed
-                if sr != cfg["sr"]:
-                    import librosa
-                    y = librosa.resample(y, orig_sr=sr, target_sr=cfg["sr"])
+        with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:
+            results = list(tqdm(
+                executor.map(process_single_file_worker_p3, worker_args),
+                total=len(worker_args),
+                desc=f"Processing {split}",
+                unit="file"
+            ))
 
-                # 1. CI encode: generate optimised electrodogram
-                raw_elec = generate_electrodogram_p3(y, cfg, sos_list)   # (C, T)
-                # 2. Resynthesize to waveform using noise vocoder
-                y_voc = resynthesize_noise_vocoder(y, cfg, sos_list)
-                # 3. Extract 80-channel log-Mel from vocoded waveform
-                electrodogram = extract_log_mel_from_y(y_voc, spec_cfg_p1)
-                # Original 14-channel log_mel
-                log_mel = extract_log_mel_from_y(y, spec_cfg)
+        err_list = []
+        for status, wav_path, err_msg in results:
+            if status == "error":
+                err_list.append((wav_path, err_msg))
+                errors += 1
+            else:
+                success += 1
 
-                # Find transcript
-                transcript = find_transcript(str(wav_path))
-                if transcript is None:
-                    transcript = ""
+        print(f"\n  [OK] Saved {success} electrodograms to {split_out_dir}")
 
-                # Build output filename  e.g. DR1_FCJF0_SA1.npy
-                rel   = wav_path.relative_to(split_wav_dir)
-                parts = list(rel.parts)           # ['DR1', 'FCJF0', 'SA1.WAV']
-                stem  = "_".join(parts[:-1] + [Path(parts[-1]).stem])
-                out_path_npy = split_out_dir / f"{stem}.npy"
-                out_path_npz = split_out_dir / f"{stem}.npz"
-
-                # Save legacy .npy and new .npz containing both representations
-                np.save(str(out_path_npy), raw_elec)
-                np.savez_compressed(
-                    str(out_path_npz),
-                    electrodogram=electrodogram,          # (80, T) - 80-mel of vocoded speech
-                    raw_electrodogram=raw_elec,           # (C, T) - raw 14-ch electrodogram
-                    log_mel=log_mel,                      # (C, T)
-                    transcript=np.array(transcript),
-                    band_edges_hz=band_edges
-                )
-
-            except Exception as exc:
-                errors.append((wav_path, str(exc)))
-
-        # Summary
-        n_ok  = len(wav_files) - len(errors)
-        print(f"\n  [OK] Saved {n_ok} electrodograms to {split_out_dir}")
-
-        if errors:
-            print(f"\n  [FAIL] {len(errors)} files failed:")
-            for p, e in errors[:5]:
+        if err_list:
+            print(f"\n  [FAIL] {len(err_list)} files failed:")
+            for p, e in err_list[:5]:
                 print(f"      {p.name}: {e}")
 
     print("\n[DONE]  Next step: run compare_pipelines.py to generate report plots.")

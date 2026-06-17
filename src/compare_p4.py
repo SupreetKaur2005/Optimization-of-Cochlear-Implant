@@ -15,11 +15,11 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 
 # Paths to the CSV files
-P1_CSV = "results/new/p1/results_p1.csv"
-P2_CSV = "results/new/p2/results_p2.csv"
-P3_CSV = "results/new/p3/results_p3.csv"
-P4_FIXED_CSV = "results_p4.csv"
-P4_RANDOM_CSV = "results_p4_random.csv"
+P1_CSV = "results/p1/results_p1.csv"
+P2_CSV = "results/p2/results_p2.csv"
+P3_CSV = "results/p3/results_p3.csv"
+P4_FIXED_CSV = "results/p4/results_p4.csv"
+P4_RANDOM_CSV = "results/p4/results_p4_random.csv"
 OUT_DIR = "results/p4"
 
 os.makedirs(OUT_DIR, exist_ok=True)

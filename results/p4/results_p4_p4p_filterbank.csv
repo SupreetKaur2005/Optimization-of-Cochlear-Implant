@@ -1,0 +1,17 @@
+uid,reference,predicted,cer,wer,exact
+DR1_FAKS0_SA1,she had your dark suit in greasy wash water all year,she had your dark suit in greasy wash water all year,0.0,0.0,1
+DR1_FAKS0_SA2,don t ask me to carry an oily rag like that,don t ask me to carry an oily rag like that,0.0,0.0,1
+DR1_FAKS0_SI1573,his captain was thin and haggard and his beautiful boots were worn and shabby,his cocten ws stindon haggor in his beatiful botswor wr inshay,0.3377,0.8571,0
+DR1_FAKS0_SI2203,the reasons for this dive seemed foolish now,the resses for the sty of seemd folis sholvf,0.4091,0.875,0
+DR1_FAKS0_SI943,production may fall far below expectations,prit uctsonre ly sellfarmed elow expictations,0.381,1.0,0
+DR1_FAKS0_SX133,pizzerias are convenient for a quick lunch,peae sere a socond tea and fur quete flatgh,0.6667,1.2857,0
+DR1_FAKS0_SX223,put the butcher block table in the garage,puttheble tur blouc taeble in the gaash,0.3171,0.75,0
+DR1_FAKS0_SX313,drop five forms in the box before you go out,donfie soorms on the bicks pefory gho eut,0.4091,0.9,0
+DR1_FAKS0_SX403,her wardrobe consists of only skirts and blouses,how nheared drume consesses of only scats sin lcis,0.5,0.875,0
+DR1_FAKS0_SX43,elderly people are often excluded,atoly teep phalar often exclutid,0.4545,0.8,0
+DR1_FDAC1_SA1,she had your dark suit in greasy wash water all year,she had your dark suit in greasy wash wae all year,0.0385,0.0909,0
+DR1_FDAC1_SA2,don t ask me to carry an oily rag like that,don t ask me to carry an oily rag like that,0.0,0.0,1
+DR1_FDAC1_SI1474,husky young man he said with mock distaste,ho sqean nan hes sadd bith mat dis taste,0.4048,1.125,0
+DR1_FDAC1_SI2104,ahah he thought a lush divorcee at last,ho i he sighta last divolyce anlast,0.4103,1.0,0
+DR1_FDAC1_SI844,thus technical efficiency is achieved at the expense of actual experience,les tectn nhe co offision i is a ceme o ad the ikxpans anhact turo expariin ap,0.5342,1.3636,0
+DR1_FDAC1_SX124,objects made of pewter are beautiful,fim shinkslade of fid am beotesuss,0.6944,0.8333,0

@@ -16,9 +16,9 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 from collections import defaultdict
 
-P1_CSV      = "results_p1.csv"
-P2_CSV      = "results_p2.csv"
-OUT_DIR     = "."
+P1_CSV      = "results/p1/results_p1.csv"
+P2_CSV      = "results/p2/results_p2.csv"
+OUT_DIR     = "results/p2"
 CI_CHANNELS = 16
 P1_BANDS    = 80
 
@@ -41,12 +41,25 @@ def base_style():
     })
 
 def save_fig(fig, name):
+    os.makedirs(OUT_DIR, exist_ok=True)
     path = os.path.join(OUT_DIR, name)
     fig.savefig(path, dpi=180, bbox_inches="tight", facecolor="white", edgecolor="none")
-    plt.show()
     plt.close(fig)
     print(f"  Saved -> {path}")
     return path
+
+def levenshtein(a, b):
+    m, n = len(a), len(b)
+    if m == 0: return n
+    if n == 0: return m
+    dp = list(range(n + 1))
+    for i in range(1, m + 1):
+        prev, dp[0] = dp[0], i
+        for j in range(1, n + 1):
+            temp = dp[j]
+            dp[j] = prev if a[i-1] == b[j-1] else 1 + min(prev, dp[j], dp[j-1])
+            prev = temp
+    return dp[n]
 
 def utype(uid):
     if "_SA" in uid: return "SA"
@@ -68,19 +81,53 @@ p2_map  = {r["uid"]: r for r in p2}
 matched = [(r, p2_map[r["uid"]]) for r in p1 if r["uid"] in p2_map]
 print(f"  Matched: {len(matched)} utterances")
 
-p1m = np.array([r[0]["cer"]   for r in matched])
-p2m = np.array([r[1]["cer"]   for r in matched])
-p1w = np.array([r[0]["wer"]   for r in matched])
-p2w = np.array([r[1]["wer"]   for r in matched])
-p1e = np.array([r[0]["exact"] for r in matched])
-p2e = np.array([r[1]["exact"] for r in matched])
-uids = [r[0]["uid"] for r in matched]
+# ---- load + align ----
+cer_e_p1, cer_n_p1 = [], []
+cer_e_p2, cer_n_p2 = [], []
+wer_e_p1, wer_n_p1 = [], []
+wer_e_p2, wer_n_p2 = [], []
+
+p1e, p2e = [], []
+uids = []
+
+for m in matched:
+    uids.append(m[0]["uid"])
+    # P1
+    ref_p1 = m[0]["reference"]
+    pred_p1 = m[0]["predicted"]
+    e_c, n_c = levenshtein(list(pred_p1), list(ref_p1)), max(len(ref_p1), 1)
+    e_w, n_w = levenshtein(pred_p1.split(), ref_p1.split()), max(len(ref_p1.split()), 1)
+    cer_e_p1.append(e_c); cer_n_p1.append(n_c)
+    wer_e_p1.append(e_w); wer_n_p1.append(n_w)
+    p1e.append(m[0]["exact"])
+
+    # P2
+    ref_p2 = m[1]["reference"]
+    pred_p2 = m[1]["predicted"]
+    e_c, n_c = levenshtein(list(pred_p2), list(ref_p2)), max(len(ref_p2), 1)
+    e_w, n_w = levenshtein(pred_p2.split(), ref_p2.split()), max(len(ref_p2.split()), 1)
+    cer_e_p2.append(e_c); cer_n_p2.append(n_c)
+    wer_e_p2.append(e_w); wer_n_p2.append(n_w)
+    p2e.append(m[1]["exact"])
+
+p1m = np.array(cer_e_p1) / np.array(cer_n_p1)
+p2m = np.array(cer_e_p2) / np.array(cer_n_p2)
+p1w = np.array(wer_e_p1) / np.array(wer_n_p1)
+p2w = np.array(wer_e_p2) / np.array(wer_n_p2)
+p1e = np.array(p1e)
+p2e = np.array(p2e)
 
 cer_delta = p2m - p1m
 delta_pp  = cer_delta * 100
 
-p1_cer = p1m.mean()*100; p2_cer = p2m.mean()*100; d_cer = p2_cer - p1_cer
-p1_wer = p1w.mean()*100; p2_wer = p2w.mean()*100; d_wer = p2_wer - p1_wer
+p1_cer = sum(cer_e_p1) / sum(cer_n_p1) * 100
+p2_cer = sum(cer_e_p2) / sum(cer_n_p2) * 100
+d_cer = p2_cer - p1_cer
+
+p1_wer = sum(wer_e_p1) / sum(wer_n_p1) * 100
+p2_wer = sum(wer_e_p2) / sum(wer_n_p2) * 100
+d_wer = p2_wer - p1_wer
+
 p1_acc = p1e.mean()*100; p2_acc = p2e.mean()*100; d_acc = p2_acc - p1_acc
 
 n_deg = int((cer_delta >  0.01).sum())

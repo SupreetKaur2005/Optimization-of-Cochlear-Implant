@@ -55,11 +55,11 @@ torch.manual_seed(SEED)
 # ─────────────────────────────────────────────────────────────────────────────
 NPZ_DIR      = "processed-p2/timit/test"      # P2 test split npz folder
 CHECKPOINT   = "checkpoints/asr_ctc_best.pt"  # FROZEN P1 listener — not retrained
-RESULTS_CSV  = "results_p2.csv"
-METRICS_PNG  = "test_p2_metrics.png"
+RESULTS_CSV  = "results/p2/results_p2.csv"
+METRICS_PNG  = "results/p2/test_p2_metrics.png"
 
 # Path to P1 results CSV for delta comparison (optional — skipped if not found)
-P1_RESULTS_CSV = "results_p1.csv"
+P1_RESULTS_CSV = "results/p1/results_p1.csv"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # MODEL HYPER-PARAMS  — must match P1 training exactly (model is FROZEN)
@@ -202,7 +202,13 @@ class TIMITCIDataset(Dataset):
         raw           = str(data["transcript"])
 
         if self.in_channels == 2:
-            log_mel = data["log_mel"].astype(np.float32) if "log_mel" in data else electrodogram
+            p1_path = Path(self.paths[idx]).as_posix().replace("processed-p2", "processed-p1")
+            if os.path.exists(p1_path):
+                p1_data = np.load(p1_path, allow_pickle=True)
+                log_mel = p1_data["log_mel"].astype(np.float32)
+            else:
+                log_mel = data["log_mel"].astype(np.float32) if "log_mel" in data else electrodogram
+            
             if electrodogram.shape[0] == self.target_channels:
                 feat_elec = electrodogram.T
             else:
@@ -266,6 +272,8 @@ def greedy_decode_batch(logits_batch, lengths=None, blank_id=0):
 # ─────────────────────────────────────────────────────────────────────────────
 def levenshtein(a, b):
     m, n = len(a), len(b)
+    if m == 0: return n
+    if n == 0: return m
     dp = list(range(n + 1))
     for i in range(1, m + 1):
         prev, dp[0] = dp[0], i
@@ -959,6 +967,7 @@ def main():
         print()
 
     # ── Save CSV ──────────────────────────────────────────────────────────────
+    os.makedirs(os.path.dirname(RESULTS_CSV), exist_ok=True)
     with open(RESULTS_CSV, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(
             f, fieldnames=["uid", "reference", "predicted", "cer", "wer", "exact"])

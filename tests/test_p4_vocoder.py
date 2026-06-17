@@ -65,142 +65,120 @@ def vocode_pytorch(envelopes, noise_bands, original_audio):
 
 # ── Constrained SincNet Filterbank Module ───────────────────────────────────
 class ConstrainedSincFilterbank(nn.Module):
-    def __init__(self, n_channels=16, fmin=100.0, fmax=8000.0, sr=16000.0, filter_len=129):
+    """
+    Learnable bandpass filterbank using the SincNet approach.
+    """
+    def __init__(self, n_channels=16, fmin=100.0, fmax=8000.0, sr=16000.0, filter_len=257):
         super().__init__()
         self.n_channels = n_channels
-        self.sr = sr
+        self.sr         = sr
         self.filter_len = filter_len
-        self.fmin = fmin
-        self.fmax = fmax
-        
-        # Initialize boundaries to match Mel scale
-        mel_min = 2595.0 * math.log10(1.0 + fmin / 700.0)
-        mel_max = 2595.0 * math.log10(1.0 + fmax / 700.0)
-        mel_points = np.linspace(mel_min, mel_max, n_channels + 1)
-        hz_points = 700.0 * (10.0 ** (mel_points / 2595.0) - 1.0)
-        
-        # We parameterize the widths using softmax over learnable parameters to guarantee order and non-overlap
-        widths_init = np.diff(hz_points)
-        self.w_widths = nn.Parameter(torch.tensor(np.log(widths_init), dtype=torch.float32))
-        
-        # Time vector for Sinc function (shape: 1, filter_len)
-        half_len = (filter_len - 1) // 2
-        t = torch.arange(-half_len, half_len + 1, dtype=torch.float32)
-        self.register_buffer("t", t)
-        
-        # Hamming window (shape: filter_len)
-        window = 0.54 - 0.46 * torch.cos(2 * math.pi * torch.arange(filter_len, dtype=torch.float32) / filter_len)
-        self.register_buffer("window", window)
+        self.fmin       = fmin
+        self.fmax       = fmax
+
+        # Compute P2's exact mel-spaced frequency edges
+        mel_lo  = 2595.0 * np.log10(1.0 + fmin  / 700.0)
+        mel_hi  = 2595.0 * np.log10(1.0 + fmax  / 700.0)
+        mel_pts = np.linspace(mel_lo, mel_hi, n_channels + 2)
+        hz_pts  = 700.0 * (10.0 ** (mel_pts / 2595.0) - 1.0)
+        p2_f_low  = hz_pts[:-2].copy()
+        p2_f_high = hz_pts[2: ].copy()
+
+        def _logit(p):
+            p = np.clip(p, 1e-6, 1.0 - 1e-6)
+            return np.log(p / (1.0 - p))
+
+        denom_low   = np.clip(fmax - 50.0 - fmin, 1.0, None)
+        p_low       = (p2_f_low  - fmin) / denom_low
+        w_low_init  = _logit(p_low).astype(np.float32)
+
+        denom_high  = np.clip(fmax - p2_f_low - 50.0, 1.0, None)
+        p_high      = (p2_f_high - p2_f_low - 50.0) / denom_high
+        w_high_init = _logit(p_high).astype(np.float32)
+
+        self.w_low  = nn.Parameter(torch.tensor(w_low_init))
+        self.w_high = nn.Parameter(torch.tensor(w_high_init))
+
+        # Fixed buffers: time axis and Hamming window (FIXED: use filter_len-1)
+        half    = (filter_len - 1) // 2
+        t       = torch.arange(-half, half + 1, dtype=torch.float32)
+        # Correct Hamming window: 0.54 - 0.46 * cos(2π * n / (N-1))
+        hamming = 0.54 - 0.46 * torch.cos(
+            2.0 * math.pi * torch.arange(filter_len, dtype=torch.float32) / (filter_len - 1)
+        )
+        self.register_buffer("t",       t)
+        self.register_buffer("hamming", hamming)
+
+    def get_frequencies(self):
+        """Return (f_low, f_high) tensors in Hz, shape (n_channels,) each."""
+        f_low  = self.fmin + (self.fmax - 50.0 - self.fmin) * torch.sigmoid(self.w_low)
+        f_high = f_low + 50.0 + (self.fmax - f_low - 50.0) * torch.sigmoid(self.w_high)
+        return f_low, f_high
 
     def forward(self, x):
-        # x: (B, 1, L) or (B, L)
         if x.ndim == 2:
             x = x.unsqueeze(1)
-        
-        # Compute band edges
-        # softmax to guarantee all widths > 0 and sum(widths) = fmax - fmin
-        widths = torch.softmax(self.w_widths, dim=0) * (self.fmax - self.fmin)
-        
-        # Cumulative sum to get band edges
-        edges = torch.zeros(self.n_channels + 1, device=x.device)
-        edges[0] = self.fmin
-        edges[1:] = self.fmin + torch.cumsum(widths, dim=0)
-        
-        f_low = edges[:-1].unsqueeze(1)    # (C, 1)
-        f_high = edges[1:].unsqueeze(1)    # (C, 1)
-        
-        # Normalize by sampling rate
-        f_low_norm = f_low / self.sr
-        f_high_norm = f_high / self.sr
-        
-        # Sinc formulation using torch.sinc
-        # Sinc(x) in PyTorch is sin(pi*x)/(pi*x). We want sin(2*pi*f*t)/(pi*t)
-        # So we evaluate torch.sinc(2 * f * t) and scale by 2 * f
-        sinc_low = 2.0 * f_low_norm * torch.sinc(2.0 * f_low_norm * self.t.unsqueeze(0))
-        sinc_high = 2.0 * f_high_norm * torch.sinc(2.0 * f_high_norm * self.t.unsqueeze(0))
-        
-        # Difference gives the bandpass filter
-        g = sinc_high - sinc_low # (C, filter_len)
-        
-        # Apply Hamming window
-        kernels = g * self.window.unsqueeze(0) # (C, filter_len)
-        
-        # Reshape for depthwise 1D conv: (C, 1, filter_len)
-        kernels = kernels.unsqueeze(1)
-        
-        # Pad symmetrically
-        padding = self.filter_len // 2
-        
-        # Run 1D convolution
-        # We need output of shape (B, C, L)
-        # We can run standard 1D conv with kernels
-        out = torch.nn.functional.conv1d(x, kernels, padding=padding)
-        return out
+
+        f_low, f_high = self.get_frequencies()
+
+        fl = f_low.unsqueeze(1)  / self.sr
+        fh = f_high.unsqueeze(1) / self.sr
+        t  = self.t.unsqueeze(0)
+
+        h = (2.0 * fh * torch.sinc(2.0 * fh * t)
+           - 2.0 * fl * torch.sinc(2.0 * fl * t))
+
+        kernels = (h * self.hamming.unsqueeze(0)).unsqueeze(1)
+
+        return torch.nn.functional.conv1d(
+            x, kernels, padding=self.filter_len // 2
+        )
 
 # ── Learnable Cutoff Envelope Extraction Module ──────────────────────────────
 class LearnableCutoffEnvelope(nn.Module):
+    """Original envelope extraction using torch.abs(x)"""
     def __init__(self, n_channels=16, sr=16000.0, filter_len=129, init_cutoff=400.0):
         super().__init__()
         self.n_channels = n_channels
         self.sr = sr
         self.filter_len = filter_len
         
-        # Cutoffs parameterised in [50, 1000] Hz
-        self.w_cutoffs = nn.Parameter(torch.zeros(n_channels, dtype=torch.float32))
+        init_val = math.log((init_cutoff - 50.0) / (1000.0 - init_cutoff))
+        self.w_cutoffs = nn.Parameter(torch.full((n_channels,), init_val, dtype=torch.float32))
         
-        # Time vector (shape: 1, filter_len)
         half_len = (filter_len - 1) // 2
         t = torch.arange(-half_len, half_len + 1, dtype=torch.float32)
         self.register_buffer("t", t)
         
-        # Hamming window
-        window = 0.54 - 0.46 * torch.cos(2 * math.pi * torch.arange(filter_len, dtype=torch.float32) / filter_len)
+        # Correct Hamming window: 0.54 - 0.46 * cos(2π * n / (N-1))
+        window = 0.54 - 0.46 * torch.cos(
+            2 * math.pi * torch.arange(filter_len, dtype=torch.float32) / (filter_len - 1)
+        )
         self.register_buffer("window", window)
 
     def forward(self, x):
-        # x: (B, C, L)
-        # 1. Full-wave rectification
         rectified = torch.abs(x)
-        
-        # 2. Compute low-pass sinc kernels
-        # Map parameters to [50, 1000] Hz
         cutoffs = 50.0 + (1000.0 - 50.0) * torch.sigmoid(self.w_cutoffs)
-        fc_norm = cutoffs.unsqueeze(1) / self.sr # (C, 1)
+        fc_norm = cutoffs.unsqueeze(1) / self.sr
         
-        g_lp = 2.0 * fc_norm * torch.sinc(2.0 * fc_norm * self.t.unsqueeze(0)) # (C, filter_len)
-        kernels = g_lp * self.window.unsqueeze(0) # (C, filter_len)
-        kernels = kernels.unsqueeze(1) # (C, 1, filter_len)
-        
-        # Run depthwise 1D conv (each filter applied to its respective channel)
+        g_lp = 2.0 * fc_norm * torch.sinc(2.0 * fc_norm * self.t.unsqueeze(0))
+        kernels = (g_lp * self.window.unsqueeze(0)).unsqueeze(1)
         padding = self.filter_len // 2
         
-        # PyTorch conv1d with groups=C to do depthwise convolution
-        # rectified: (B, C, L), weight: (C, 1, filter_len)
-        # groups=C ensures input channel c is convolved with weight c
         envelopes = torch.nn.functional.conv1d(rectified, kernels, padding=padding, groups=self.n_channels)
         return torch.clamp(envelopes, min=0.0)
 
 # ── Learnable Exponent Compression Module ───────────────────────────────────
 class LearnableCompression(nn.Module):
-    def __init__(self, n_channels=16, init_gamma=0.4):
+    """Compression with gamma ∈ [0.2, 0.8], initialized at 0.4."""
+    def __init__(self, n_channels=16):
         super().__init__()
-        # Parameterised in [0.1, 1.0]
-        # Invert sigmoid(0.4) to find init parameter
-        init_val = math.log(init_gamma / (1.0 - init_gamma))
-        self.w_gammas = nn.Parameter(torch.full((n_channels,), init_val, dtype=torch.float32))
+        self.w_gammas = nn.Parameter(torch.full((n_channels,), -0.693, dtype=torch.float32))
 
     def forward(self, x):
-        # x: (B, C, L)
-        gammas = 0.1 + (1.0 - 0.1) * torch.sigmoid(self.w_gammas)
-        
-        # Normalise per channel per utterance
+        gammas = 0.2 + 0.6 * torch.sigmoid(self.w_gammas)
         x_max = x.max(dim=-1, keepdim=True).values
         x_norm = x / (x_max + 1e-10)
-        
-        # Dynamic range compression: x_norm ** gamma
-        # Use broadcasting over channels
-        # x_norm: (B, C, L), gammas: (C,)
-        # Reshape gammas to (1, C, 1) for proper broadcasting
         gammas = gammas.view(1, -1, 1)
         compressed = torch.pow(x_norm + 1e-10, gammas)
         return compressed
@@ -347,8 +325,10 @@ def test_p4_gradient_flow():
     loss.backward()
     
     # Assert gradients exist and are non-zero
-    assert filterbank.w_widths.grad is not None
-    assert torch.any(filterbank.w_widths.grad != 0)
+    assert filterbank.w_low.grad is not None
+    assert torch.any(filterbank.w_low.grad != 0)
+    assert filterbank.w_high.grad is not None
+    assert torch.any(filterbank.w_high.grad != 0)
     
     assert envelope.w_cutoffs.grad is not None
     assert torch.any(envelope.w_cutoffs.grad != 0)

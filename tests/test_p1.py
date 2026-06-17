@@ -440,8 +440,8 @@ torch.manual_seed(SEED)
 # ─────────────────────────────────────────────────────────────────────────────
 NPZ_DIR      = "processed-p1/timit/test"   # test split npz folder
 CHECKPOINT   = "checkpoints/asr_ctc_best.pt"   # or asr_ctc_swa.pt
-RESULTS_CSV  = "results_p1.csv"
-METRICS_PNG  = "test_p1_metrics.png"
+RESULTS_CSV  = "results/p1/results_p1.csv"
+METRICS_PNG  = "results/p1/test_p1_metrics.png"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # MODEL HYPER-PARAMS  — must match training exactly
@@ -596,6 +596,8 @@ def greedy_decode_batch(logits_batch, lengths=None, blank_id=0):
 # ─────────────────────────────────────────────────────────────────────────────
 def levenshtein(a, b):
     m, n = len(a), len(b)
+    if m == 0: return n
+    if n == 0: return m
     dp = list(range(n + 1))
     for i in range(1, m + 1):
         prev, dp[0] = dp[0], i
@@ -1049,6 +1051,7 @@ def main():
         print()
 
     # ── Save CSV ──────────────────────────────────────────────────────────────
+    os.makedirs(os.path.dirname(RESULTS_CSV), exist_ok=True)
     with open(RESULTS_CSV, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=["uid", "reference", "predicted", "cer", "wer", "exact"])
         writer.writeheader()

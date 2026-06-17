@@ -1,6 +1,0 @@
-Configuration,Mean CER,Mean WER,Sentence Accuracy
-P1,23.81%,63.09%,19.76%
-P2,42.64%,83.82%,11.25%
-P3,37.23%,77.88%,14.29%
-P4 (Fixed),33.01%,71.66%,18.57%
-P4 (Random),32.96%,71.62%,18.45%

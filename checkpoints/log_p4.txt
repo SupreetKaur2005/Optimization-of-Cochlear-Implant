@@ -1,0 +1,106 @@
+PS D:\Optimization-of-Cochlear-Implant> py -3.12 newcode.py
+Device: cuda
+Loading objective listener: checkpoints/asr_ctc_best.pt
+Subselected 300 training paths for optimization.
+Loading TRAIN dataset...
+  Caching 300 files in memory...
+Loading TEST dataset...                                                                                                      
+  Caching 1680 files in memory...
+                                                                                                                             
+Training learnable CI strategy for 15 epochs...
+Total trainable parameters: 64
+[INIT] Filter f_low  (ch0/ch7/ch15): 100.0/1437.2/5870.3 Hz
+[INIT] Filter f_high (ch0/ch7/ch15): 359.3/2130.0/8000.0 Hz
+[INIT] Cutoffs       (ch0/ch7/ch15): 400.0/400.0/400.0 Hz
+[INIT] Gammas        (ch0/ch7/ch15): 0.400/0.400/0.400
+Epoch  1/15 train_loss: 5.1848                                                                                               
+[Epoch 1] Filter f_low  (ch0/ch7/ch15): 100.0/1385.1/5875.9 Hz
+[Epoch 1] Filter f_high (ch0/ch7/ch15): 361.6/2064.8/8000.0 Hz
+[Epoch 1] Cutoffs       (ch0/ch7/ch15): 406.3/424.1/423.5 Hz
+[Epoch 1] Gammas        (ch0/ch7/ch15): 0.390/0.415/0.416
+Epoch  2/15 train_loss: 5.2105                                                                                               
+[Epoch 2] Filter f_low  (ch0/ch7/ch15): 100.0/1343.7/5846.6 Hz
+[Epoch 2] Filter f_high (ch0/ch7/ch15): 371.9/2046.8/8000.0 Hz
+[Epoch 2] Cutoffs       (ch0/ch7/ch15): 397.3/440.8/431.8 Hz
+[Epoch 2] Gammas        (ch0/ch7/ch15): 0.385/0.425/0.426
+Epoch  3/15 train_loss: 5.2114                                                                                               
+[Epoch 3] Filter f_low  (ch0/ch7/ch15): 100.0/1387.7/5875.3 Hz
+[Epoch 3] Filter f_high (ch0/ch7/ch15): 383.4/2104.6/8000.0 Hz
+[Epoch 3] Cutoffs       (ch0/ch7/ch15): 399.3/459.3/428.0 Hz
+[Epoch 3] Gammas        (ch0/ch7/ch15): 0.383/0.437/0.424
+Epoch  4/15 train_loss: 5.1760                                                                                               
+[Epoch 4] Filter f_low  (ch0/ch7/ch15): 100.0/1362.5/5836.1 Hz
+[Epoch 4] Filter f_high (ch0/ch7/ch15): 394.6/2073.8/8000.0 Hz
+[Epoch 4] Cutoffs       (ch0/ch7/ch15): 409.3/470.1/421.3 Hz
+[Epoch 4] Gammas        (ch0/ch7/ch15): 0.386/0.445/0.420
+Epoch  5/15 train_loss: 5.2207                                                                                               
+[Epoch 5] Filter f_low  (ch0/ch7/ch15): 100.0/1375.6/5835.5 Hz
+[Epoch 5] Filter f_high (ch0/ch7/ch15): 425.3/2097.1/8000.0 Hz
+[Epoch 5] Cutoffs       (ch0/ch7/ch15): 409.7/477.9/422.1 Hz
+[Epoch 5] Gammas        (ch0/ch7/ch15): 0.390/0.448/0.422
+Epoch  6/15 train_loss: 5.1785                                                                                               
+[Epoch 6] Filter f_low  (ch0/ch7/ch15): 100.0/1389.0/5825.7 Hz
+[Epoch 6] Filter f_high (ch0/ch7/ch15): 449.1/2112.7/8000.0 Hz
+[Epoch 6] Cutoffs       (ch0/ch7/ch15): 417.9/483.1/423.1 Hz
+[Epoch 6] Gammas        (ch0/ch7/ch15): 0.398/0.446/0.421
+Epoch  7/15 train_loss: 5.1953                                                                                               
+[Epoch 7] Filter f_low  (ch0/ch7/ch15): 100.0/1373.3/5859.6 Hz
+[Epoch 7] Filter f_high (ch0/ch7/ch15): 463.9/2102.3/8000.0 Hz
+[Epoch 7] Cutoffs       (ch0/ch7/ch15): 424.6/491.5/420.0 Hz
+[Epoch 7] Gammas        (ch0/ch7/ch15): 0.406/0.449/0.420
+Epoch  8/15 train_loss: 5.1807                                                                                               
+[Epoch 8] Filter f_low  (ch0/ch7/ch15): 100.0/1341.5/5841.6 Hz
+[Epoch 8] Filter f_high (ch0/ch7/ch15): 478.0/2082.3/8000.0 Hz
+[Epoch 8] Cutoffs       (ch0/ch7/ch15): 428.1/500.1/426.2 Hz
+[Epoch 8] Gammas        (ch0/ch7/ch15): 0.407/0.452/0.428
+Epoch  9/15 train_loss: 5.1911                                                                                               
+[Epoch 9] Filter f_low  (ch0/ch7/ch15): 100.0/1385.0/5868.9 Hz
+[Epoch 9] Filter f_high (ch0/ch7/ch15): 495.5/2136.4/8000.0 Hz
+[Epoch 9] Cutoffs       (ch0/ch7/ch15): 436.5/503.2/424.9 Hz
+[Epoch 9] Gammas        (ch0/ch7/ch15): 0.414/0.446/0.430
+Epoch 10/15 train_loss: 5.1937                                                                                               
+[Epoch 10] Filter f_low  (ch0/ch7/ch15): 100.0/1388.6/5892.1 Hz
+[Epoch 10] Filter f_high (ch0/ch7/ch15): 502.5/2139.6/8000.0 Hz
+[Epoch 10] Cutoffs       (ch0/ch7/ch15): 439.2/512.2/425.2 Hz
+[Epoch 10] Gammas        (ch0/ch7/ch15): 0.417/0.448/0.435
+Epoch 11/15 train_loss: 5.2085                                                                                               
+[Epoch 11] Filter f_low  (ch0/ch7/ch15): 100.0/1370.5/5908.1 Hz
+[Epoch 11] Filter f_high (ch0/ch7/ch15): 510.4/2115.4/8000.0 Hz
+[Epoch 11] Cutoffs       (ch0/ch7/ch15): 440.5/523.0/429.4 Hz
+[Epoch 11] Gammas        (ch0/ch7/ch15): 0.416/0.453/0.441
+Epoch 12/15 train_loss: 5.1859                                                                                               
+[Epoch 12] Filter f_low  (ch0/ch7/ch15): 100.0/1361.6/5954.8 Hz
+[Epoch 12] Filter f_high (ch0/ch7/ch15): 532.0/2108.8/8000.0 Hz
+[Epoch 12] Cutoffs       (ch0/ch7/ch15): 444.2/528.0/432.8 Hz
+[Epoch 12] Gammas        (ch0/ch7/ch15): 0.421/0.453/0.447
+Epoch 13/15 train_loss: 5.2237                                                                                               
+[Epoch 13] Filter f_low  (ch0/ch7/ch15): 100.0/1365.8/6025.3 Hz
+[Epoch 13] Filter f_high (ch0/ch7/ch15): 550.7/2104.9/8000.0 Hz
+[Epoch 13] Cutoffs       (ch0/ch7/ch15): 449.0/533.2/438.3 Hz
+[Epoch 13] Gammas        (ch0/ch7/ch15): 0.426/0.451/0.454
+Epoch 14/15 train_loss: 5.1814                                                                                               
+[Epoch 14] Filter f_low  (ch0/ch7/ch15): 100.0/1364.7/6054.7 Hz
+[Epoch 14] Filter f_high (ch0/ch7/ch15): 571.2/2122.3/8000.0 Hz
+[Epoch 14] Cutoffs       (ch0/ch7/ch15): 452.7/537.1/446.1 Hz
+[Epoch 14] Gammas        (ch0/ch7/ch15): 0.428/0.450/0.464
+Epoch 15/15 train_loss: 5.1957                                                                                               
+[Epoch 15] Filter f_low  (ch0/ch7/ch15): 100.0/1339.1/6117.1 Hz
+[Epoch 15] Filter f_high (ch0/ch7/ch15): 604.2/2108.8/8000.0 Hz
+[Epoch 15] Cutoffs       (ch0/ch7/ch15): 453.4/542.4/451.9 Hz
+[Epoch 15] Gammas        (ch0/ch7/ch15): 0.430/0.452/0.474
+  [SAVED] Saved learnable CI model -> checkpoints/p4_model_p4p_filterbank.pt
+D:\Optimization-of-Cochlear-Implant\newcode.py:660: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  p4_model.load_state_dict(torch.load("checkpoints/p4_model_p4p_filterbank.pt", map_location=device))
+Resumed best learnable CI model from checkpoints/p4_model_p4p_filterbank.pt
+
+Running evaluation on test split...
+Eval: 100%|█████████████████████████████████████████████████████████████████████████████| 105/105 [01:31<00:00,  1.15batch/s]
+
+Final Results:
+  CER: 32.46%
+  WER: 66.02%
+  Sentence Acc: 18.21%
+Saved results -> results_p4_p4p_filterbank.csv
+
+[DONE] P4 processing script complete.
+PS D:\Optimization-of-Cochlear-Implant> 

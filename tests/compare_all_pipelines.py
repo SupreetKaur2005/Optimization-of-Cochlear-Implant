@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-compare_all_pipelines.py  --  ASR Intelligibility Comparison: P1 vs P2 vs P3
+compare_all_pipelines.py  --  ASR Intelligibility Comparison: P1 vs P2 vs P3 vs P4
 =============================================================================
-Reads results_p1.csv, results_p2.csv, and results_p3.csv, aligns the utterances,
-and produces comparative charts showing the performance gains of the optimized
-CI strategy (P3) over the baseline CI strategy (P2) relative to Normal Hearing (P1).
+Reads results_p1.csv, results_p2.csv, results_p3.csv, and results_p4.csv,
+aligns the utterances, and produces comparative charts showing the performance
+gains of both optimized CI strategies (P3 and P4) over the baseline CI strategy (P2).
 
 Usage:
     py -3.12 tests/compare_all_pipelines.py
@@ -21,18 +21,33 @@ from collections import defaultdict
 from pathlib import Path
 
 # Paths
-P1_CSV = "results_p1.csv"
-P2_CSV = "results_p2.csv"
-P3_CSV = "results_p3.csv"
-OUT_DIR = "results/p3"
+P1_CSV = "results/p1/results_p1.csv"
+P2_CSV = "results/p2/results_p2.csv"
+P3_CSV = "results/p3/results_p3.csv"
+P4_CSV = "results/p4/results_p4.csv"
+OUT_DIR = "results"
 
 # Colors
 C_P1 = "#16A34A"  # green - Normal Hearing
 C_P2 = "#DC2626"  # red - Baseline CI
-C_P3 = "#2563EB"  # blue - Optimized CI
+C_P3 = "#F39C12"  # orange/yellow - Optimized CI (Bayesian)
+C_P4 = "#2563EB"  # blue - Learnable CI (SincNet)
 GREY = "#6B7280"
 
 pct_fmt = FuncFormatter(lambda x, _: f"{x:.0f}%")
+
+def levenshtein(a, b):
+    m, n = len(a), len(b)
+    if m == 0: return n
+    if n == 0: return m
+    dp = list(range(n + 1))
+    for i in range(1, m + 1):
+        prev, dp[0] = dp[0], i
+        for j in range(1, n + 1):
+            temp = dp[j]
+            dp[j] = prev if a[i-1] == b[j-1] else 1 + min(prev, dp[j], dp[j-1])
+            prev = temp
+    return dp[n]
 
 def base_style():
     plt.rcParams.update({
@@ -59,87 +74,168 @@ def load_csv(path):
 
 def main():
     print("=" * 60)
-    print("  ASR Intelligibility Comparison Script: P1 vs P2 vs P3")
+    print("  ASR Intelligibility Comparison Script: P1 vs P2 vs P3 vs P4")
     print("=" * 60)
 
     # Load results
     p1 = load_csv(P1_CSV)
     p2 = load_csv(P2_CSV)
     p3 = load_csv(P3_CSV)
+    p4 = load_csv(P4_CSV)
 
-    if p1 is None or p2 is None or p3 is None:
-        print("[ERROR] Could not load all three CSV files. Make sure to run evaluation scripts first.")
+    if p1 is None or p2 is None or p3 is None or p4 is None:
+        print("[ERROR] Could not load all four CSV files. Make sure to run evaluation scripts first.")
         return
 
-    print(f"Loaded: P1={len(p1)} | P2={len(p2)} | P3={len(p3)} utterances.")
+    print(f"Loaded: P1={len(p1)} | P2={len(p2)} | P3={len(p3)} | P4={len(p4)} utterances.")
 
     # Match by uid
     p2_map = {r["uid"]: r for r in p2}
     p3_map = {r["uid"]: r for r in p3}
+    p4_map = {r["uid"]: r for r in p4}
     
     matched = []
     for r in p1:
         uid = r["uid"]
-        if uid in p2_map and uid in p3_map:
-            matched.append((r, p2_map[uid], p3_map[uid]))
+        if uid in p2_map and uid in p3_map and uid in p4_map:
+            matched.append((r, p2_map[uid], p3_map[uid], p4_map[uid]))
 
-    print(f"Matched {len(matched)} utterances across all three pipelines.")
+    print(f"Matched {len(matched)} utterances across all four pipelines.")
     if len(matched) == 0:
         return
 
     # Extract metrics
-    cers_p1 = np.array([m[0]["cer"] for m in matched])
-    cers_p2 = np.array([m[1]["cer"] for m in matched])
-    cers_p3 = np.array([m[2]["cer"] for m in matched])
+    cer_e_p1, cer_n_p1 = [], []
+    cer_e_p2, cer_n_p2 = [], []
+    cer_e_p3, cer_n_p3 = [], []
+    cer_e_p4, cer_n_p4 = [], []
 
-    wers_p1 = np.array([m[0]["wer"] for m in matched])
-    wers_p2 = np.array([m[1]["wer"] for m in matched])
-    wers_p3 = np.array([m[2]["wer"] for m in matched])
+    wer_e_p1, wer_n_p1 = [], []
+    wer_e_p2, wer_n_p2 = [], []
+    wer_e_p3, wer_n_p3 = [], []
+    wer_e_p4, wer_n_p4 = [], []
 
-    acc_p1 = np.array([m[0]["exact"] for m in matched])
-    acc_p2 = np.array([m[1]["exact"] for m in matched])
-    acc_p3 = np.array([m[2]["exact"] for m in matched])
+    acc_p1 = []
+    acc_p2 = []
+    acc_p3 = []
+    acc_p4 = []
 
-    # Means
-    mean_cer_p1, mean_cer_p2, mean_cer_p3 = cers_p1.mean()*100, cers_p2.mean()*100, cers_p3.mean()*100
-    mean_wer_p1, mean_wer_p2, mean_wer_p3 = wers_p1.mean()*100, wers_p2.mean()*100, wers_p3.mean()*100
-    mean_acc_p1, mean_acc_p2, mean_acc_p3 = acc_p1.mean()*100, acc_p2.mean()*100, acc_p3.mean()*100
+    for m in matched:
+        # P1
+        ref_p1 = m[0]["reference"]
+        pred_p1 = m[0]["predicted"]
+        e_c, n_c = levenshtein(list(pred_p1), list(ref_p1)), max(len(ref_p1), 1)
+        e_w, n_w = levenshtein(pred_p1.split(), ref_p1.split()), max(len(ref_p1.split()), 1)
+        cer_e_p1.append(e_c); cer_n_p1.append(n_c)
+        wer_e_p1.append(e_w); wer_n_p1.append(n_w)
+        acc_p1.append(m[0]["exact"])
+
+        # P2
+        ref_p2 = m[1]["reference"]
+        pred_p2 = m[1]["predicted"]
+        e_c, n_c = levenshtein(list(pred_p2), list(ref_p2)), max(len(ref_p2), 1)
+        e_w, n_w = levenshtein(pred_p2.split(), ref_p2.split()), max(len(ref_p2.split()), 1)
+        cer_e_p2.append(e_c); cer_n_p2.append(n_c)
+        wer_e_p2.append(e_w); wer_n_p2.append(n_w)
+        acc_p2.append(m[1]["exact"])
+
+        # P3
+        ref_p3 = m[2]["reference"]
+        pred_p3 = m[2]["predicted"]
+        e_c, n_c = levenshtein(list(pred_p3), list(ref_p3)), max(len(ref_p3), 1)
+        e_w, n_w = levenshtein(pred_p3.split(), ref_p3.split()), max(len(ref_p3.split()), 1)
+        cer_e_p3.append(e_c); cer_n_p3.append(n_c)
+        wer_e_p3.append(e_w); wer_n_p3.append(n_w)
+        acc_p3.append(m[2]["exact"])
+
+        # P4
+        ref_p4 = m[3]["reference"]
+        pred_p4 = m[3]["predicted"]
+        e_c, n_c = levenshtein(list(pred_p4), list(ref_p4)), max(len(ref_p4), 1)
+        e_w, n_w = levenshtein(pred_p4.split(), ref_p4.split()), max(len(ref_p4.split()), 1)
+        cer_e_p4.append(e_c); cer_n_p4.append(n_c)
+        wer_e_p4.append(e_w); wer_n_p4.append(n_w)
+        acc_p4.append(m[3]["exact"])
+
+    # Convert to numpy arrays for significance testing and plotting
+    cers_p1 = np.array(cer_e_p1) / np.array(cer_n_p1)
+    cers_p2 = np.array(cer_e_p2) / np.array(cer_n_p2)
+    cers_p3 = np.array(cer_e_p3) / np.array(cer_n_p3)
+    cers_p4 = np.array(cer_e_p4) / np.array(cer_n_p4)
+
+    wers_p1 = np.array(wer_e_p1) / np.array(wer_n_p1)
+    wers_p2 = np.array(wer_e_p2) / np.array(wer_n_p2)
+    wers_p3 = np.array(wer_e_p3) / np.array(wer_n_p3)
+    wers_p4 = np.array(wer_e_p4) / np.array(wer_n_p4)
+
+    acc_p1 = np.array(acc_p1)
+    acc_p2 = np.array(acc_p2)
+    acc_p3 = np.array(acc_p3)
+    acc_p4 = np.array(acc_p4)
+
+    # Micro-average means (Sum of edits / Sum of ref lens) * 100
+    mean_cer_p1 = sum(cer_e_p1) / sum(cer_n_p1) * 100
+    mean_cer_p2 = sum(cer_e_p2) / sum(cer_n_p2) * 100
+    mean_cer_p3 = sum(cer_e_p3) / sum(cer_n_p3) * 100
+    mean_cer_p4 = sum(cer_e_p4) / sum(cer_n_p4) * 100
+
+    mean_wer_p1 = sum(wer_e_p1) / sum(wer_n_p1) * 100
+    mean_wer_p2 = sum(wer_e_p2) / sum(wer_n_p2) * 100
+    mean_wer_p3 = sum(wer_e_p3) / sum(wer_n_p3) * 100
+    mean_wer_p4 = sum(wer_e_p4) / sum(wer_n_p4) * 100
+
+    mean_acc_p1 = acc_p1.mean() * 100
+    mean_acc_p2 = acc_p2.mean() * 100
+    mean_acc_p3 = acc_p3.mean() * 100
+    mean_acc_p4 = acc_p4.mean() * 100
 
     print()
     print("  RESULTS COMPARISON TABLE (TEST SET)")
-    print("-" * 60)
-    print(f"  Pipeline    |  Mean CER  |  Mean WER  |  Sentence Acc")
-    print("-" * 60)
-    print(f"  P1 (Normal) |  {mean_cer_p1:7.2f}% |  {mean_wer_p1:7.2f}% |  {mean_acc_p1:7.2f}%")
-    print(f"  P2 (Base CI)|  {mean_cer_p2:7.2f}% |  {mean_wer_p2:7.2f}% |  {mean_acc_p2:7.2f}%")
-    print(f"  P3 (Opt CI) |  {mean_cer_p3:7.2f}% |  {mean_wer_p3:7.2f}% |  {mean_acc_p3:7.2f}%")
-    print("-" * 60)
+    print("-" * 75)
+    print(f"  Pipeline         |  Mean CER  |  Mean WER  |  Sentence Acc")
+    print("-" * 75)
+    print(f"  P1 (Normal)      |  {mean_cer_p1:7.2f}% |  {mean_wer_p1:7.2f}% |  {mean_acc_p1:7.2f}%")
+    print(f"  P2 (Baseline CI) |  {mean_cer_p2:7.2f}% |  {mean_wer_p2:7.2f}% |  {mean_acc_p2:7.2f}%")
+    print(f"  P3 (Bayesian CI) |  {mean_cer_p3:7.2f}% |  {mean_wer_p3:7.2f}% |  {mean_acc_p3:7.2f}%")
+    print(f"  P4 (Learnable CI)|  {mean_cer_p4:7.2f}% |  {mean_wer_p4:7.2f}% |  {mean_acc_p4:7.2f}%")
+    print("-" * 75)
 
     # Recovery metrics
     cer_loss_p2 = mean_cer_p2 - mean_cer_p1
+    
     cer_loss_p3 = mean_cer_p3 - mean_cer_p1
-    cer_recovered = (cer_loss_p2 - cer_loss_p3) / max(cer_loss_p2, 1e-5) * 100
-
+    cer_recovered_p3 = (cer_loss_p2 - cer_loss_p3) / max(cer_loss_p2, 1e-5) * 100
     wer_loss_p2 = mean_wer_p2 - mean_wer_p1
     wer_loss_p3 = mean_wer_p3 - mean_wer_p1
-    wer_recovered = (wer_loss_p2 - wer_loss_p3) / max(wer_loss_p2, 1e-5) * 100
-
+    wer_recovered_p3 = (wer_loss_p2 - wer_loss_p3) / max(wer_loss_p2, 1e-5) * 100
     acc_loss_p2 = mean_acc_p1 - mean_acc_p2
     acc_loss_p3 = mean_acc_p1 - mean_acc_p3
-    acc_recovered = (acc_loss_p2 - acc_loss_p3) / max(acc_loss_p2, 1e-5) * 100
+    acc_recovered_p3 = (acc_loss_p2 - acc_loss_p3) / max(acc_loss_p2, 1e-5) * 100
 
-    print(f"  Optimized CI (P3) Recovery over Baseline CI (P2):")
-    print(f"    CER Loss Restored      : {cer_recovered:.1f}%")
-    print(f"    WER Loss Restored      : {wer_recovered:.1f}%")
-    print(f"    Sentence Acc Restored  : {acc_recovered:.1f}%")
-    print("-" * 60)
+    cer_loss_p4 = mean_cer_p4 - mean_cer_p1
+    cer_recovered_p4 = (cer_loss_p2 - cer_loss_p4) / max(cer_loss_p2, 1e-5) * 100
+    wer_loss_p4 = mean_wer_p4 - mean_wer_p1
+    wer_recovered_p4 = (wer_loss_p2 - wer_loss_p4) / max(wer_loss_p2, 1e-5) * 100
+    acc_loss_p4 = mean_acc_p1 - mean_acc_p4
+    acc_recovered_p4 = (acc_loss_p2 - acc_loss_p4) / max(acc_loss_p2, 1e-5) * 100
+
+    print(f"  Bayesian CI (P3) Recovery over Baseline CI (P2):")
+    print(f"    CER Loss Restored      : {cer_recovered_p3:.1f}%")
+    print(f"    WER Loss Restored      : {wer_recovered_p3:.1f}%")
+    print(f"    Sentence Acc Restored  : {acc_recovered_p3:.1f}%")
+    print()
+    print(f"  Learnable CI (P4) Recovery over Baseline CI (P2):")
+    print(f"    CER Loss Restored      : {cer_recovered_p4:.1f}%")
+    print(f"    WER Loss Restored      : {wer_recovered_p4:.1f}%")
+    print(f"    Sentence Acc Restored  : {acc_recovered_p4:.1f}%")
+    print("-" * 75)
 
     base_style()
     os.makedirs(OUT_DIR, exist_ok=True)
 
     # Plot 1: Main comparative bar chart + Cumulative CER
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7))
-    fig.suptitle("ASR Performance Comparison: Normal Hearing (P1) vs Baseline CI (P2) vs Optimized CI (P3)",
+    fig.suptitle("ASR Performance Comparison: NH (P1) vs Base CI (P2) vs Bayesian CI (P3) vs Learnable CI (P4)",
                  fontsize=15, fontweight="bold", y=0.98)
 
     # Bar chart (Left)
@@ -147,13 +243,15 @@ def main():
     p1_vals = [mean_cer_p1, mean_wer_p1, mean_acc_p1]
     p2_vals = [mean_cer_p2, mean_wer_p2, mean_acc_p2]
     p3_vals = [mean_cer_p3, mean_wer_p3, mean_acc_p3]
+    p4_vals = [mean_cer_p4, mean_wer_p4, mean_acc_p4]
 
     x = np.arange(len(labels))
-    width = 0.25
+    width = 0.18
 
-    rects1 = ax1.bar(x - width, p1_vals, width, label="P1 Normal Hearing", color=C_P1, edgecolor="white", zorder=3)
-    rects2 = ax1.bar(x, p2_vals, width, label="P2 Baseline CI (16 ch)", color=C_P2, edgecolor="white", zorder=3)
-    rects3 = ax1.bar(x + width, p3_vals, width, label="P3 Optimized CI (14 ch)", color=C_P3, edgecolor="white", zorder=3)
+    rects1 = ax1.bar(x - 1.5*width, p1_vals, width, label="P1 Normal Hearing", color=C_P1, edgecolor="white", zorder=3)
+    rects2 = ax1.bar(x - 0.5*width, p2_vals, width, label="P2 Baseline CI (16 ch)", color=C_P2, edgecolor="white", zorder=3)
+    rects3 = ax1.bar(x + 0.5*width, p3_vals, width, label="P3 Bayesian CI (14 ch)", color=C_P3, edgecolor="white", zorder=3)
+    rects4 = ax1.bar(x + 1.5*width, p4_vals, width, label="P4 Learnable CI (16 ch)", color=C_P4, edgecolor="white", zorder=3)
 
     ax1.set_ylabel("Error Rate / Accuracy (%)")
     ax1.set_title("Aggregate ASR Metrics (Lower is better for CER/WER)")
@@ -176,21 +274,24 @@ def main():
     autolabel(rects1)
     autolabel(rects2)
     autolabel(rects3)
+    autolabel(rects4)
 
     # Cumulative CER Plot (Right)
     p1s_sorted = np.sort(cers_p1)
     p2s_sorted = np.sort(cers_p2)
     p3s_sorted = np.sort(cers_p3)
+    p4s_sorted = np.sort(cers_p4)
     pcts = np.linspace(0, 100, len(matched))
 
-    ax2.plot(p1s_sorted * 100, pcts, color=C_P1, lw=2.5, label="P1 Normal Hearing", zorder=4)
-    ax2.plot(p2s_sorted * 100, pcts, color=C_P2, lw=2.5, label="P2 Baseline CI", zorder=4)
-    ax2.plot(p3s_sorted * 100, pcts, color=C_P3, lw=2.5, label="P3 Optimized CI", zorder=4)
+    ax2.plot(p1s_sorted * 100, pcts, color=C_P1, lw=2.2, label="P1 Normal Hearing", zorder=4)
+    ax2.plot(p2s_sorted * 100, pcts, color=C_P2, lw=2.2, label="P2 Baseline CI", zorder=4)
+    ax2.plot(p3s_sorted * 100, pcts, color=C_P3, lw=2.2, label="P3 Bayesian CI", zorder=4)
+    ax2.plot(p4s_sorted * 100, pcts, color=C_P4, lw=2.2, label="P4 Learnable CI", zorder=4)
 
-    # Shading the improvement area
-    ax2.fill_betweenx(pcts, p2s_sorted * 100, p3s_sorted * 100,
-                     where=(p2s_sorted >= p3s_sorted), alpha=0.15, color=C_P3,
-                     label="Intelligibility Gain (P3 vs P2)")
+    # Shading the improvement area (P4 vs P2)
+    ax2.fill_betweenx(pcts, p2s_sorted * 100, p4s_sorted * 100,
+                     where=(p2s_sorted >= p4s_sorted), alpha=0.15, color=C_P4,
+                     label="Learnable CI Gain (P4 vs P2)")
 
     ax2.set_xlabel("Character Error Rate (CER %)")
     ax2.set_ylabel("Cumulative % of Utterances")
@@ -214,12 +315,16 @@ def main():
         writer.writerow(["Pipeline", "Mean CER", "Mean WER", "Sentence Accuracy"])
         writer.writerow(["P1 Normal Hearing", f"{mean_cer_p1:.2f}%", f"{mean_wer_p1:.2f}%", f"{mean_acc_p1:.2f}%"])
         writer.writerow(["P2 Baseline CI", f"{mean_cer_p2:.2f}%", f"{mean_wer_p2:.2f}%", f"{mean_acc_p2:.2f}%"])
-        writer.writerow(["P3 Optimized CI", f"{mean_cer_p3:.2f}%", f"{mean_wer_p3:.2f}%", f"{mean_acc_p3:.2f}%"])
+        writer.writerow(["P3 Bayesian CI", f"{mean_cer_p3:.2f}%", f"{mean_wer_p3:.2f}%", f"{mean_acc_p3:.2f}%"])
+        writer.writerow(["P4 Learnable CI", f"{mean_cer_p4:.2f}%", f"{mean_wer_p4:.2f}%", f"{mean_acc_p4:.2f}%"])
         writer.writerow([])
-        writer.writerow(["Optimized Recovery metrics", "Value"])
-        writer.writerow(["CER Loss Restored (P3 vs P2)", f"{cer_recovered:.2f}%"])
-        writer.writerow(["WER Loss Restored (P3 vs P2)", f"{wer_recovered:.2f}%"])
-        writer.writerow(["Sentence Acc Restored (P3 vs P2)", f"{acc_recovered:.2f}%"])
+        writer.writerow(["Pipeline Recovery metrics", "Value"])
+        writer.writerow(["CER Loss Restored (P3 vs P2)", f"{cer_recovered_p3:.2f}%"])
+        writer.writerow(["WER Loss Restored (P3 vs P2)", f"{wer_recovered_p3:.2f}%"])
+        writer.writerow(["Sentence Acc Restored (P3 vs P2)", f"{acc_recovered_p3:.2f}%"])
+        writer.writerow(["CER Loss Restored (P4 vs P2)", f"{cer_recovered_p4:.2f}%"])
+        writer.writerow(["WER Loss Restored (P4 vs P2)", f"{wer_recovered_p4:.2f}%"])
+        writer.writerow(["Sentence Acc Restored (P4 vs P2)", f"{acc_recovered_p4:.2f}%"])
     print(f"Saved summary metrics CSV to: {summary_path}")
     print("=" * 60)
 

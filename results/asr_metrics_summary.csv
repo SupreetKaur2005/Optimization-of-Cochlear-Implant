@@ -1,0 +1,13 @@
+Pipeline,Mean CER,Mean WER,Sentence Accuracy
+P1 Normal Hearing,23.58%,58.18%,19.76%
+P2 Baseline CI,37.12%,73.10%,12.26%
+P3 Bayesian CI,32.92%,68.31%,15.06%
+P4 Learnable CI,32.66%,66.37%,18.33%
+
+Pipeline Recovery metrics,Value
+CER Loss Restored (P3 vs P2),31.04%
+WER Loss Restored (P3 vs P2),32.16%
+Sentence Acc Restored (P3 vs P2),37.30%
+CER Loss Restored (P4 vs P2),32.97%
+WER Loss Restored (P4 vs P2),45.17%
+Sentence Acc Restored (P4 vs P2),80.95%
